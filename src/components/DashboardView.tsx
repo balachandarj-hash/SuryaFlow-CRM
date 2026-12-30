@@ -1,0 +1,758 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Sun,
+  Zap,
+  IndianRupee,
+  TrendingUp,
+  ClipboardCheck,
+  Receipt,
+  FileCheck2,
+  ShoppingCart,
+  Flame,
+  ArrowUpRight,
+  AlertTriangle,
+  Sparkles,
+  CheckCircle2,
+  Clock,
+  Landmark,
+} from 'lucide-react';
+import {
+  Invoice,
+  MaterialPurchase,
+  PaymentReceipt,
+  PipelineStage,
+  Quotation,
+  SiteSurvey,
+  SolarLead,
+  STAGE_COLOR_CLASSES,
+  TeamUser,
+  Vendor,
+  calculatePmSuryaGharSubsidy,
+  calculateTamilNaduTopUp,
+  formatInr,
+} from '../types';
+
+interface DashboardViewProps {
+  stages: PipelineStage[];
+  leads: SolarLead[];
+  surveys: SiteSurvey[];
+  quotations: Quotation[];
+  receipts: PaymentReceipt[];
+  invoices: Invoice[];
+  purchases: MaterialPurchase[];
+  vendors: Vendor[];
+  teamUsers: TeamUser[];
+  onNavigate: (
+    module:
+      | 'pipeline'
+      | 'calendar'
+      | 'quotations'
+      | 'receipts'
+      | 'invoices'
+      | 'purchases'
+  ) => void;
+}
+
+function useAnimatedNumber(target: number, durationMs = 750): number {
+  const [val, setVal] = useState(0);
+
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now();
+    const from = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const t = Math.min(1, elapsed / durationMs);
+      // Ease-out cubic
+      const eased = 1 - Math.pow(1 - t, 3);
+      setVal(from + (target - from) * eased);
+      if (t < 1) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, durationMs]);
+
+  return val;
+}
+
+function AnimatedRing({
+  percent,
+  colorClass,
+  trackClass = 'text-slate-100',
+  size = 84,
+  strokeWidth = 8,
+  label,
+  sublabel,
+}: {
+  percent: number;
+  colorClass: string;
+  trackClass?: string;
+  size?: number;
+  strokeWidth?: number;
+  label: string;
+  sublabel: string;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  const clamped = Math.max(0, Math.min(100, percent));
+  const r = (size - strokeWidth) / 2;
+  const circ = 2 * Math.PI * r;
+  const offset = mounted ? circ * (1 - clamped / 100) : circ;
+
+  return (
+    <div className="flex flex-col items-center text-center">
+      <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+        <svg width={size} height={size} className="-rotate-90">
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={strokeWidth}
+            className={trackClass}
+          />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeDasharray={circ}
+            strokeDashoffset={offset}
+            className={`${colorClass} transition-all duration-1000 ease-out`}
+          />
+        </svg>
+        <span className="absolute text-sm font-bold text-slate-900">
+          {Math.round(clamped)}%
+        </span>
+      </div>
+      <div className="mt-2 text-xs font-semibold text-slate-800">{label}</div>
+      <div className="text-[11px] text-slate-500">{sublabel}</div>
+    </div>
+  );
+}
+
+export function DashboardView({
+  stages,
+  leads,
+  surveys,
+  quotations,
+  receipts,
+  invoices,
+  purchases,
+  vendors,
+  teamUsers,
+  onNavigate,
+}: DashboardViewProps) {
+  const [barsMounted, setBarsMounted] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setBarsMounted(true), 60);
+    return () => clearTimeout(t);
+  }, []);
+
+  const metrics = useMemo(() => {
+    const totalLeads = leads.length;
+    const hotLeads = leads.filter((l) => l.priority === 'Hot').length;
+    const totalProposedKw = leads.reduce(
+      (s, l) => s + (l.proposedCapacityKw || 0),
+      0
+    );
+    const totalPipelineValue = leads.reduce(
+      (s, l) => s + (l.quotedAmountInr || 0),
+      0
+    );
+
+    const acceptedQuotes = quotations.filter((q) => q.status === 'Accepted');
+    const sentOrDecidedQuotes = quotations.filter(
+      (q) => q.status === 'Sent' || q.status === 'Accepted' || q.status === 'Rejected'
+    );
+    const acceptedValue = acceptedQuotes.reduce(
+      (s, q) => s + (q.totalAmountInr || 0),
+      0
+    );
+    const acceptedKw = acceptedQuotes.reduce(
+      (s, q) => s + (q.capacityKw || 0),
+      0
+    );
+    const quoteWinRate =
+      sentOrDecidedQuotes.length > 0
+        ? (acceptedQuotes.length / sentOrDecidedQuotes.length) * 100
+        : 0;
+
+    const totalCollected = receipts.reduce((s, r) => s + (r.amountInr || 0), 0);
+    const pendingReceivables = Math.max(0, acceptedValue - totalCollected);
+    const collectionRate =
+      acceptedValue > 0 ? Math.min(100, (totalCollected / acceptedValue) * 100) : 0;
+
+    const completedSurveys = surveys.filter((s) => s.status === 'Completed').length;
+    const scheduledSurveys = surveys.filter((s) => s.status === 'Scheduled').length;
+    const surveyCompletionRate =
+      surveys.length > 0 ? (completedSurveys / surveys.length) * 100 : 0;
+
+    const draftInvoices = invoices.filter((i) => i.status === 'Draft').length;
+    const issuedInvoices = invoices.filter(
+      (i) => i.status === 'Issued' || i.status === 'Sent'
+    ).length;
+    const invoiceReadinessRate =
+      invoices.length > 0 ? (issuedInvoices / invoices.length) * 100 : 0;
+    const outputGstBilled = invoices.reduce(
+      (s, i) => s + (i.gstTotalInr || 0),
+      0
+    );
+
+    const totalPurchaseSpend = purchases.reduce(
+      (s, p) => s + (p.totalAmountInr || 0),
+      0
+    );
+    const totalPurchasePaid = purchases.reduce(
+      (s, p) => s + (p.paidAmountInr || 0),
+      0
+    );
+    const pendingPayables = Math.max(0, totalPurchaseSpend - totalPurchasePaid);
+    const inputGstCredit = purchases.reduce(
+      (s, p) => s + (p.gstTotalInr || 0),
+      0
+    );
+    const netCashflow = totalCollected - totalPurchasePaid;
+    const estimatedGrossProfit = acceptedValue - totalPurchaseSpend;
+
+    const totalSubsidyPipeline = leads.reduce((s, l) => {
+      const central = calculatePmSuryaGharSubsidy(
+        l.proposedCapacityKw,
+        l.systemType,
+        l.panelType,
+        l.subsidyEligible
+      );
+      const tn = calculateTamilNaduTopUp(
+        l.proposedCapacityKw,
+        l.systemType,
+        l.panelType,
+        l.subsidyEligible
+      );
+      return s + central + tn;
+    }, 0);
+
+    // Stage funnel
+    const stageStats = stages.map((st) => {
+      const list = leads.filter((l) => l.stageId === st.id);
+      const kw = list.reduce((s, l) => s + (l.proposedCapacityKw || 0), 0);
+      const val = list.reduce((s, l) => s + (l.quotedAmountInr || 0), 0);
+      return { stage: st, count: list.length, kw, val };
+    });
+    const maxStageCount = Math.max(1, ...stageStats.map((x) => x.count));
+
+    // Receipts by payment type
+    const advanceCollected = receipts
+      .filter((r) => r.paymentType === 'Advance Payment')
+      .reduce((s, r) => s + (r.amountInr || 0), 0);
+    const milestoneCollected = receipts
+      .filter((r) => r.paymentType === 'In-Between / Milestone Payment')
+      .reduce((s, r) => s + (r.amountInr || 0), 0);
+    const finalCollected = receipts
+      .filter((r) => r.paymentType === 'Final Payment')
+      .reduce((s, r) => s + (r.amountInr || 0), 0);
+
+    // Purchase spend by category
+    const categoryTotals = new Map<string, number>();
+    for (const p of purchases) {
+      categoryTotals.set(
+        p.category,
+        (categoryTotals.get(p.category) || 0) + (p.totalAmountInr || 0)
+      );
+    }
+    const topCategories = Array.from(categoryTotals.entries())
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount);
+    const maxCatAmount = Math.max(1, ...topCategories.map((c) => c.amount));
+
+    return {
+      totalLeads,
+      hotLeads,
+      totalProposedKw,
+      totalPipelineValue,
+      acceptedQuotesCount: acceptedQuotes.length,
+      acceptedValue,
+      acceptedKw,
+      quoteWinRate,
+      totalCollected,
+      pendingReceivables,
+      collectionRate,
+      completedSurveys,
+      scheduledSurveys,
+      surveyCompletionRate,
+      draftInvoices,
+      issuedInvoices,
+      invoiceReadinessRate,
+      outputGstBilled,
+      totalPurchaseSpend,
+      totalPurchasePaid,
+      pendingPayables,
+      inputGstCredit,
+      netCashflow,
+      estimatedGrossProfit,
+      totalSubsidyPipeline,
+      stageStats,
+      maxStageCount,
+      advanceCollected,
+      milestoneCollected,
+      finalCollected,
+      topCategories,
+      maxCatAmount,
+    };
+  }, [stages, leads, surveys, quotations, receipts, invoices, purchases]);
+
+  const animPipelineVal = useAnimatedNumber(metrics.totalPipelineValue);
+  const animCollected = useAnimatedNumber(metrics.totalCollected);
+  const animKw = useAnimatedNumber(metrics.totalProposedKw);
+  const animPurchase = useAnimatedNumber(metrics.totalPurchaseSpend);
+  const animSubsidy = useAnimatedNumber(metrics.totalSubsidyPipeline);
+  const animNetCash = useAnimatedNumber(metrics.netCashflow);
+
+  return (
+    <div className="space-y-4">
+      {/* Hero Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-amber-950 p-5 text-white shadow-lg sm:p-6">
+        <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-amber-500/20 blur-2xl animate-pulse" />
+        <div className="pointer-events-none absolute -bottom-12 left-1/3 h-40 w-40 rounded-full bg-emerald-500/15 blur-2xl animate-pulse" />
+
+        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-semibold text-amber-300 border border-amber-400/30">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
+              Live Solar EPC Command Center
+            </div>
+            <h2 className="mt-2.5 text-xl font-bold tracking-tight sm:text-2xl">
+              Revgenpro Solutions — Business &amp; Operations Pulse
+            </h2>
+            <p className="mt-1 text-xs text-slate-300 sm:text-sm">
+              Real-time pipeline, site surveys, PM Surya Ghar subsidies, collections, GST &amp; vendor procurement metrics
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+            <div className="rounded-xl bg-white/10 px-3 py-2.5 backdrop-blur-xs border border-white/10">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-slate-300">
+                Active Leads
+              </div>
+              <div className="mt-0.5 text-lg font-bold sm:text-xl">
+                {metrics.totalLeads}
+              </div>
+              <div className="text-[10px] text-amber-300 flex items-center gap-1">
+                <Flame className="h-3 w-3" /> {metrics.hotLeads} Hot
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/10 px-3 py-2.5 backdrop-blur-xs border border-white/10">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-slate-300">
+                Contracted
+              </div>
+              <div className="mt-0.5 text-lg font-bold sm:text-xl">
+                {metrics.acceptedKw.toFixed(1)} kW
+              </div>
+              <div className="text-[10px] text-emerald-300">
+                {metrics.acceptedQuotesCount} Quotes Won
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/10 px-3 py-2.5 backdrop-blur-xs border border-white/10">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-slate-300">
+                Team &amp; Vendors
+              </div>
+              <div className="mt-0.5 text-lg font-bold sm:text-xl">
+                {teamUsers.filter((u) => u.active).length} / {vendors.length}
+              </div>
+              <div className="text-[10px] text-slate-300">Active / Vendors</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Primary KPI Grid (Animated Count-Up) */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <button
+          type="button"
+          onClick={() => onNavigate('pipeline')}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Pipeline Value</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600 group-hover:scale-110 transition">
+              <TrendingUp className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 text-xl font-bold text-slate-900">
+            {formatInr(Math.round(animPipelineVal))}
+          </div>
+          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
+            <span>{metrics.totalLeads} total leads</span>
+            <ArrowUpRight className="h-3.5 w-3.5 text-amber-600 opacity-70 group-hover:opacity-100" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('pipeline')}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Solar Capacity</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-orange-50 text-orange-600 group-hover:scale-110 transition">
+              <Zap className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 text-xl font-bold text-slate-900">
+            {animKw.toFixed(1)} kW
+          </div>
+          <div className="mt-1 text-[11px] text-emerald-700 font-medium">
+            {metrics.acceptedKw.toFixed(1)} kW accepted
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('receipts')}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Cash Collected</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 group-hover:scale-110 transition">
+              <IndianRupee className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 text-xl font-bold text-emerald-700">
+            {formatInr(Math.round(animCollected))}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500">
+            {receipts.length} receipt{receipts.length === 1 ? '' : 's'} ·{' '}
+            {Math.round(metrics.collectionRate)}% of won
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('quotations')}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Receivables Due</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-600 group-hover:scale-110 transition">
+              <Receipt className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 text-xl font-bold text-blue-700">
+            {formatInr(metrics.pendingReceivables)}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500">
+            From {metrics.acceptedQuotesCount} accepted quote{metrics.acceptedQuotesCount === 1 ? '' : 's'}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('purchases')}
+          className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition-all duration-300 hover:-translate-y-0.5 hover:border-rose-300 hover:shadow-md"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Vendor Spend</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-600 group-hover:scale-110 transition">
+              <ShoppingCart className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2 text-xl font-bold text-slate-900">
+            {formatInr(Math.round(animPurchase))}
+          </div>
+          <div className="mt-1 text-[11px] text-rose-600 font-medium">
+            {formatInr(metrics.pendingPayables)} payable due
+          </div>
+        </button>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Net Cashflow</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+              <Landmark className="h-4 w-4" />
+            </span>
+          </div>
+          <div
+            className={`mt-2 text-xl font-bold ${
+              metrics.netCashflow >= 0 ? 'text-emerald-700' : 'text-rose-700'
+            }`}
+          >
+            {formatInr(Math.round(animNetCash))}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500">
+            Subsidy Pool: {formatInr(Math.round(animSubsidy))}
+          </div>
+        </div>
+      </div>
+
+      {/* Animated Conversion & Operations Rings + Action Alerts */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-amber-600" />
+                Operations &amp; Conversion Health
+              </h3>
+              <p className="text-xs text-slate-500">
+                Live completion &amp; conversion percentages across your solar workflow
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-6 sm:grid-cols-4 pt-1">
+            <AnimatedRing
+              percent={metrics.surveyCompletionRate}
+              colorClass="text-amber-500"
+              label="Site Surveys"
+              sublabel={`${metrics.completedSurveys}/${surveys.length} Done`}
+            />
+            <AnimatedRing
+              percent={metrics.quoteWinRate}
+              colorClass="text-emerald-500"
+              label="Quote Win Rate"
+              sublabel={`${metrics.acceptedQuotesCount} Accepted`}
+            />
+            <AnimatedRing
+              percent={metrics.collectionRate}
+              colorClass="text-blue-500"
+              label="Collections"
+              sublabel={`${formatInr(metrics.totalCollected)}`}
+            />
+            <AnimatedRing
+              percent={metrics.invoiceReadinessRate}
+              colorClass="text-indigo-500"
+              label="Invoices Issued"
+              sublabel={`${metrics.issuedInvoices}/${invoices.length} Ready`}
+            />
+          </div>
+        </div>
+
+        {/* Live Action Alerts */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4 text-amber-600" />
+              Action Required
+            </h3>
+            <p className="text-xs text-slate-500 mb-3">
+              Items needing your attention right now
+            </p>
+
+            <div className="space-y-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => onNavigate('invoices')}
+                className="flex w-full items-center justify-between rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-left hover:bg-amber-100/70 transition"
+              >
+                <div className="flex items-center gap-2">
+                  <FileCheck2 className="h-4 w-4 text-amber-700" />
+                  <span className="font-medium text-slate-800">
+                    Draft Invoices (Pending S/Ns)
+                  </span>
+                </div>
+                <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                  {metrics.draftInvoices}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('calendar')}
+                className="flex w-full items-center justify-between rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-left hover:bg-blue-100/70 transition"
+              >
+                <div className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-blue-700" />
+                  <span className="font-medium text-slate-800">
+                    Scheduled Site Surveys
+                  </span>
+                </div>
+                <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                  {metrics.scheduledSurveys}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('purchases')}
+                className="flex w-full items-center justify-between rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2.5 text-left hover:bg-rose-100/70 transition"
+              >
+                <div className="flex items-center gap-2">
+                  <ShoppingCart className="h-4 w-4 text-rose-700" />
+                  <span className="font-medium text-slate-800">
+                    Vendor Payables Due
+                  </span>
+                </div>
+                <span className="font-bold text-rose-700">
+                  {formatInr(metrics.pendingPayables)}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+            <span>Input GST Credit: <strong className="text-indigo-700">{formatInr(metrics.inputGstCredit)}</strong></span>
+            <span>Output GST: <strong className="text-slate-800">{formatInr(metrics.outputGstBilled)}</strong></span>
+          </div>
+        </div>
+      </div>
+
+      {/* Pipeline Funnel + Financial Breakdown */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Animated Pipeline Stage Funnel */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Sun className="h-4 w-4 text-amber-600" />
+                Lead Pipeline Funnel
+              </h3>
+              <p className="text-xs text-slate-500">
+                Leads &amp; kW capacity across every installation stage
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('pipeline')}
+              className="text-xs font-semibold text-amber-700 hover:underline"
+            >
+              Open Pipeline →
+            </button>
+          </div>
+
+          <div className="space-y-2.5">
+            {metrics.stageStats.map(({ stage, count, kw }, idx) => {
+              const widthPct =
+                count > 0 ? Math.max(8, (count / metrics.maxStageCount) * 100) : 0;
+              const style =
+                STAGE_COLOR_CLASSES[stage.color] || STAGE_COLOR_CLASSES.slate;
+              return (
+                <div key={stage.id} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-1.5 font-medium text-slate-700 truncate">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${style.dot}`} />
+                      <span className="truncate">{stage.name}</span>
+                    </span>
+                    <span className="shrink-0 font-semibold text-slate-900">
+                      {count} <span className="font-normal text-slate-400">({kw.toFixed(1)} kW)</span>
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={`h-full rounded-full ${style.dot} transition-all duration-700 ease-out`}
+                      style={{
+                        width: barsMounted ? `${widthPct}%` : '0%',
+                        transitionDelay: `${idx * 40}ms`,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Payments & Material Spend Breakdown */}
+        <div className="space-y-4">
+          {/* Payment Milestones Breakdown */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                Collections by Payment Stage
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigate('receipts')}
+                className="text-xs font-semibold text-emerald-700 hover:underline"
+              >
+                Receipts →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 text-center">
+              <div className="rounded-xl bg-blue-50/70 border border-blue-100 p-3">
+                <div className="text-[11px] font-medium text-blue-700">60% Advance</div>
+                <div className="mt-1 text-sm font-bold text-slate-900">
+                  {formatInr(metrics.advanceCollected)}
+                </div>
+              </div>
+              <div className="rounded-xl bg-amber-50/70 border border-amber-100 p-3">
+                <div className="text-[11px] font-medium text-amber-700">30% Milestone</div>
+                <div className="mt-1 text-sm font-bold text-slate-900">
+                  {formatInr(metrics.milestoneCollected)}
+                </div>
+              </div>
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3">
+                <div className="text-[11px] font-medium text-emerald-700">10% Final</div>
+                <div className="mt-1 text-sm font-bold text-slate-900">
+                  {formatInr(metrics.finalCollected)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Material Purchase Breakdown */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <ClipboardCheck className="h-4 w-4 text-indigo-600" />
+                Material Spend by Category
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigate('purchases')}
+                className="text-xs font-semibold text-amber-700 hover:underline"
+              >
+                Purchases →
+              </button>
+            </div>
+
+            {metrics.topCategories.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
+                No vendor material purchases recorded yet.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {metrics.topCategories.map((c, idx) => {
+                  const pct = Math.max(8, (c.amount / metrics.maxCatAmount) * 100);
+                  return (
+                    <div key={c.category} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-slate-700">
+                          {c.category}
+                        </span>
+                        <span className="font-semibold text-slate-900">
+                          {formatInr(c.amount)}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className="h-full rounded-full bg-indigo-500 transition-all duration-700 ease-out"
+                          style={{
+                            width: barsMounted ? `${pct}%` : '0%',
+                            transitionDelay: `${idx * 60}ms`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

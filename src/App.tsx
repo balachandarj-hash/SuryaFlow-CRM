@@ -23,6 +23,7 @@ import {
   FileCheck2,
   ShoppingCart,
   Users,
+  LayoutDashboard,
   LogIn,
   LogOut,
   ExternalLink,
@@ -69,9 +70,11 @@ import { PurchaseModal } from './components/PurchaseModal';
 import { VendorModal } from './components/VendorModal';
 import { UsersView } from './components/UsersView';
 import { SignInScreen } from './components/SignInScreen';
+import { DashboardView } from './components/DashboardView';
 import { ParsedPurchasePdf } from './lib/pdfPurchaseParser';
 
 type ActiveModule =
+  | 'dashboard'
   | 'pipeline'
   | 'calendar'
   | 'quotations'
@@ -86,7 +89,7 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [needsBrowserOpen, setNeedsBrowserOpen] = useState(false);
 
-  const [activeModule, setActiveModule] = useState<ActiveModule>('pipeline');
+  const [activeModule, setActiveModule] = useState<ActiveModule>('dashboard');
   const [stages, setStages] = useState<PipelineStage[]>([]);
   const [leads, setLeads] = useState<SolarLead[]>([]);
   const [surveys, setSurveys] = useState<SiteSurvey[]>([]);
@@ -1677,8 +1680,12 @@ export default function App() {
       : FULL_ADMIN_PERMISSIONS;
 
   useEffect(() => {
-    if (!effectivePermissions[activeModule]?.visible) {
+    if (
+      activeModule !== 'dashboard' &&
+      !effectivePermissions[activeModule]?.visible
+    ) {
       const order: ActiveModule[] = [
+        'dashboard',
         'pipeline',
         'calendar',
         'quotations',
@@ -1687,7 +1694,9 @@ export default function App() {
         'purchases',
         'users',
       ];
-      const firstVisible = order.find((m) => effectivePermissions[m]?.visible);
+      const firstVisible = order.find(
+        (m) => m === 'dashboard' || effectivePermissions[m]?.visible
+      );
       if (firstVisible) {
         setActiveModule(firstVisible);
       }
@@ -1714,6 +1723,7 @@ export default function App() {
         }));
 
   const mobileScreenTitle: Record<ActiveModule, string> = {
+    dashboard: 'Dashboard',
     pipeline: 'Solar Pipeline',
     calendar: 'Site Surveys',
     quotations: 'Quotations',
@@ -1793,14 +1803,18 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {authReady && !user && (
+            {effectivePermissions.users.visible && (
               <button
                 type="button"
-                onClick={ensureSignedIn}
-                className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white active:scale-95 transition"
+                onClick={() => setActiveModule('users')}
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition active:scale-95 ${
+                  activeModule === 'users'
+                    ? 'border-amber-500 bg-amber-50 text-amber-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                }`}
+                title="Users & Roles"
               >
-                <LogIn className="h-3.5 w-3.5" />
-                Sign in
+                <Users className="h-3.5 w-3.5" />
               </button>
             )}
             {user && (
@@ -1868,6 +1882,18 @@ export default function App() {
             </div>
 
             <nav className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setActiveModule('dashboard')}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                  activeModule === 'dashboard'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutDashboard className="h-4 w-4" />
+                Dashboard
+              </button>
               {effectivePermissions.pipeline.visible && (
                 <button
                   type="button"
@@ -2075,6 +2101,21 @@ export default function App() {
               Sign in with Google
             </button>
           </div>
+        )}
+
+        {activeModule === 'dashboard' && (
+          <DashboardView
+            stages={displayedStages}
+            leads={leads}
+            surveys={surveys}
+            quotations={quotations}
+            receipts={receipts}
+            invoices={invoices}
+            purchases={purchases}
+            vendors={vendors}
+            teamUsers={teamUsers}
+            onNavigate={(mod) => setActiveModule(mod)}
+          />
         )}
 
         {activeModule === 'pipeline' && (
@@ -2381,6 +2422,20 @@ export default function App() {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden pb-[env(safe-area-inset-bottom)]"
       >
         <div className="flex items-center justify-around h-16 px-1">
+          <button
+            type="button"
+            onClick={() => setActiveModule('dashboard')}
+            className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+              activeModule === 'dashboard' ? 'text-amber-600' : 'text-slate-500'
+            }`}
+          >
+            {activeModule === 'dashboard' && (
+              <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+            )}
+            <LayoutDashboard className="h-5 w-5" />
+            <span>Home</span>
+          </button>
+
           {effectivePermissions.pipeline.visible && (
             <button
               type="button"
@@ -2469,22 +2524,6 @@ export default function App() {
               )}
               <ShoppingCart className="h-5 w-5" />
               <span>Purchases</span>
-            </button>
-          )}
-
-          {effectivePermissions.users.visible && (
-            <button
-              type="button"
-              onClick={() => setActiveModule('users')}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'users' ? 'text-amber-600' : 'text-slate-500'
-              }`}
-            >
-              {activeModule === 'users' && (
-                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
-              )}
-              <Users className="h-5 w-5" />
-              <span>Users</span>
             </button>
           )}
         </div>
