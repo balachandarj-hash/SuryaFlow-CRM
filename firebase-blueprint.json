@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "PipelineStage": {
+      "title": "Pipeline Stage",
+      "description": "Customizable CRM pipeline stage for residential solar leads.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "order": { "type": "number" },
+        "color": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "name", "order", "color", "createdAt", "updatedAt"]
+    },
+    "SolarLead": {
+      "title": "Indian Residential Solar Lead",
+      "description": "Unified homeowner contact and solar installation lead with DISCOM, roof, sizing, PM Surya Ghar subsidy, and execution fields.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "contactId": { "type": "string", "maxLength": 128 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "contactPhone": { "type": "string", "maxLength": 20 },
+        "whatsappNumber": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 300 },
+        "locality": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "pincode": { "type": "string", "maxLength": 10 },
+        "stageId": { "type": "string", "maxLength": 128 },
+        "priority": { "type": "string", "maxLength": 20 },
+        "leadSource": { "type": "string", "maxLength": 60 },
+        "assignedTo": { "type": "string", "maxLength": 100 },
+        "followUpDate": { "type": "string", "maxLength": 30 },
+        "expectedCloseDate": { "type": "string", "maxLength": 30 },
+        "discomName": { "type": "string", "maxLength": 120 },
+        "consumerNumber": { "type": "string", "maxLength": 60 },
+        "sanctionedLoadKw": { "type": "number" },
+        "connectionPhase": { "type": "string", "maxLength": 30 },
+        "meterCategory": { "type": "string", "maxLength": 60 },
+        "billingCycle": { "type": "string", "maxLength": 20 },
+        "avgMonthlyBillInr": { "type": "number" },
+        "monthlyUnitsKwh": { "type": "number" },
+        "systemType": { "type": "string", "maxLength": 30 },
+        "proposedCapacityKw": { "type": "number" },
+        "panelType": { "type": "string", "maxLength": 40 },
+        "panelBrand": { "type": "string", "maxLength": 80 },
+        "inverterBrand": { "type": "string", "maxLength": 80 },
+        "structureType": { "type": "string", "maxLength": 60 },
+        "roofType": { "type": "string", "maxLength": 60 },
+        "shadowFreeAreaSqFt": { "type": "number" },
+        "buildingFloors": { "type": "string", "maxLength": 30 },
+        "roofAccess": { "type": "string", "maxLength": 40 },
+        "shadingIssues": { "type": "string", "maxLength": 60 },
+        "siteSurveyDate": { "type": "string", "maxLength": 30 },
+        "quotedAmountInr": { "type": "number" },
+        "subsidyEligible": { "type": "boolean" },
+        "estimatedSubsidyInr": { "type": "number" },
+        "paymentMode": { "type": "string", "maxLength": 60 },
+        "advancePaidInr": { "type": "number" },
+        "finalPaymentInr": { "type": "number" },
+        "pmSuryaGharRegNo": { "type": "string", "maxLength": 80 },
+        "netMeterAppNo": { "type": "string", "maxLength": 80 },
+        "installationDate": { "type": "string", "maxLength": 30 },
+        "subsidyDisbursedDate": { "type": "string", "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "contactName", "contactPhone", "stageId", "priority", "createdAt", "updatedAt"]
+    },
+    "SiteSurvey": {
+      "title": "Site Survey Appointment",
+      "description": "Scheduled residential solar site survey appointment.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "leadId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 300 },
+        "locality": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "pincode": { "type": "string", "maxLength": 10 },
+        "surveyDate": { "type": "string", "maxLength": 20 },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "endTime": { "type": "string", "maxLength": 10 },
+        "engineerName": { "type": "string", "maxLength": 100 },
+        "roofType": { "type": "string", "maxLength": 60 },
+        "proposedCapacityKw": { "type": "number" },
+        "status": { "type": "string", "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "customerName", "customerPhone", "surveyDate", "startTime", "endTime", "status", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Residential Solar Quotation",
+      "description": "Itemized solar installation quotation with GST and PM Surya Ghar subsidy breakdown.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "quoteNumber": { "type": "string", "maxLength": 40 },
+        "leadId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 20 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "customerAddress": { "type": "string", "maxLength": 300 },
+        "quoteDate": { "type": "string", "maxLength": 20 },
+        "validUntil": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "maxLength": 20 },
+        "systemType": { "type": "string", "maxLength": 30 },
+        "capacityKw": { "type": "number" },
+        "panelBrand": { "type": "string", "maxLength": 80 },
+        "inverterBrand": { "type": "string", "maxLength": 80 },
+        "structureType": { "type": "string", "maxLength": 60 },
+        "warrantySummary": { "type": "string", "maxLength": 300 },
+        "items": { "type": "array" },
+        "subtotalInr": { "type": "number" },
+        "gstTotalInr": { "type": "number" },
+        "totalAmountInr": { "type": "number" },
+        "subsidyEligible": { "type": "boolean" },
+        "estimatedSubsidyInr": { "type": "number" },
+        "stateSubsidyInr": { "type": "number" },
+        "netCustomerPayableInr": { "type": "number" },
+        "paymentTerms": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "sentAt": { "type": "string", "maxLength": 40 },
+        "sentVia": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "quoteNumber", "customerName", "customerPhone", "quoteDate", "validUntil", "status", "items", "subtotalInr", "gstTotalInr", "totalAmountInr", "netCustomerPayableInr", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/pipeline_stages/{stageId}": {
+      "schema": "PipelineStage",
+      "description": "Configurable pipeline stages owned by the signed-in user"
+    },
+    "/leads/{leadId}": {
+      "schema": "SolarLead",
+      "description": "Unified Indian residential solar contacts and leads owned by the signed-in user"
+    },
+    "/site_surveys/{surveyId}": {
+      "schema": "SiteSurvey",
+      "description": "Site survey appointments owned by the signed-in user"
+    },
+    "/quotations/{quoteId}": {
+      "schema": "Quotation",
+      "description": "Residential solar quotations owned by the signed-in user"
+    }
+  }
+}

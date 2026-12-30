@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyAVDG8szHppnjPLsaTVLnUCWnGal5Ls8Is",
+  "appId": "1:107415183395:web:f29e75914eff5ba3aa1196",
+  "authDomain": "graceful-baton-r4flp.firebaseapp.com",
+  "messagingSenderId": "107415183395",
+  "projectId": "graceful-baton-r4flp",
+  "projectNumber": "107415183395",
+  "storageBucket": "graceful-baton-r4flp.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "solar-crm-db"
+}

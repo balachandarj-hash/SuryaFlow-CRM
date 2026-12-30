@@ -1,0 +1,10 @@
+{
+  "name": "SuryaFlow Solar CRM",
+  "short_name": "SuryaFlow",
+  "description": "Indian Residential Solar EPC CRM — Leads, Surveys, Quotes, Receipts, Invoices & Purchases",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#d97706",
+  "orientation": "portrait-primary"
+}

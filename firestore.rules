@@ -1,0 +1,570 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection pipeline_stages (ID: auto) -> ownerId, name, order, color, createdAt, updatedAt
+// 2. Collection leads (ID: auto) -> ownerId, contactId (optional), contactName, contactPhone, whatsappNumber, email, address, locality, city, district, state, pincode, stageId, priority, leadSource, assignedTo, followUpDate, expectedCloseDate, discomName, consumerNumber, sanctionedLoadKw, connectionPhase, meterCategory, billingCycle, avgMonthlyBillInr, monthlyUnitsKwh, systemType, proposedCapacityKw, panelType, panelBrand, inverterBrand, structureType, roofType, shadowFreeAreaSqFt, buildingFloors, roofAccess, shadingIssues, siteSurveyDate, quotedAmountInr, subsidyEligible, estimatedSubsidyInr, paymentMode, advancePaidInr, finalPaymentInr, pmSuryaGharRegNo, netMeterAppNo, installationDate, subsidyDisbursedDate, notes, createdAt, updatedAt
+// 3. Collection site_surveys (ID: auto) -> ownerId, leadId (optional), customerName, customerPhone, address, locality, city, pincode, surveyDate, startTime, endTime, engineerName, roofType, proposedCapacityKw, status, notes, createdAt, updatedAt
+//
+// Access Matrix:
+// - pipeline_stages: get/list/delete: owner (resource.data.ownerId == request.auth.uid); create: authenticated (ownerId == request.auth.uid); update: owner (ownerId, createdAt immutable)
+// - leads: get/list/delete: owner (resource.data.ownerId == request.auth.uid); create: authenticated (ownerId == request.auth.uid); update: owner (ownerId, createdAt immutable)
+// - site_surveys: get/list/delete: owner (resource.data.ownerId == request.auth.uid); create: authenticated (ownerId == request.auth.uid); update: owner (ownerId, createdAt immutable)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isActiveMemberOf(ownerId) {
+      return isAuthenticated()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.ownerId == ownerId
+        && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.active == true;
+    }
+
+    function canAccessWorkspace(ownerId) {
+      return isAuthenticated() && (request.auth.uid == ownerId || isActiveMemberOf(ownerId));
+    }
+
+    function isDocOwner() {
+      return canAccessWorkspace(resource.data.ownerId);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonNegNum(val) {
+      return val is number && val >= 0;
+    }
+
+    function isValidStage(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'order', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'order', 'color', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && data.color is string && data.color.size() > 0 && data.color.size() <= 30
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'ownerId', 'contactName', 'contactPhone',
+          'stageId', 'priority', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'contactId', 'contactName', 'contactPhone',
+          'whatsappNumber', 'email', 'address', 'locality', 'city',
+          'district', 'state', 'pincode', 'stageId', 'priority',
+          'leadSource', 'assignedTo', 'followUpDate', 'expectedCloseDate',
+          'discomName', 'consumerNumber', 'sanctionedLoadKw', 'connectionPhase',
+          'meterCategory', 'billingCycle', 'avgMonthlyBillInr', 'monthlyUnitsKwh',
+          'systemType', 'proposedCapacityKw', 'panelType', 'panelBrand',
+          'inverterBrand', 'structureType', 'roofType', 'shadowFreeAreaSqFt',
+          'buildingFloors', 'roofAccess', 'shadingIssues', 'siteSurveyDate',
+          'quotedAmountInr', 'subsidyEligible', 'estimatedSubsidyInr',
+          'paymentMode', 'advancePaidInr', 'finalPaymentInr',
+          'pmSuryaGharRegNo', 'netMeterAppNo', 'installationDate',
+          'subsidyDisbursedDate', 'sitePhotos', 'siteDimensions', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.contactName is string && data.contactName.size() > 0 && data.contactName.size() <= 120
+        && data.contactPhone is string && data.contactPhone.size() > 0 && data.contactPhone.size() <= 20
+        && data.stageId is string && data.stageId.size() > 0 && data.stageId.size() <= 128
+        && data.priority in ['Hot', 'Warm', 'Cold']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('email' in data) || isStr(data.email, 160))
+        && (!('address' in data) || isStr(data.address, 300))
+        && (!('city' in data) || isStr(data.city, 80))
+        && (!('state' in data) || isStr(data.state, 80))
+        && (!('pincode' in data) || isStr(data.pincode, 10))
+        && (!('discomName' in data) || isStr(data.discomName, 120))
+        && (!('consumerNumber' in data) || isStr(data.consumerNumber, 60))
+        && (!('avgMonthlyBillInr' in data) || isNonNegNum(data.avgMonthlyBillInr))
+        && (!('proposedCapacityKw' in data) || isNonNegNum(data.proposedCapacityKw))
+        && (!('quotedAmountInr' in data) || isNonNegNum(data.quotedAmountInr))
+        && (!('subsidyEligible' in data) || (data.subsidyEligible is bool))
+        && (!('estimatedSubsidyInr' in data) || isNonNegNum(data.estimatedSubsidyInr))
+        && (!('advancePaidInr' in data) || isNonNegNum(data.advancePaidInr))
+        && (!('finalPaymentInr' in data) || isNonNegNum(data.finalPaymentInr))
+        && (!('sitePhotos' in data) || (data.sitePhotos is list && data.sitePhotos.size() <= 5))
+        && (!('siteDimensions' in data) || (data.siteDimensions is list && data.siteDimensions.size() <= 10))
+        && (!('notes' in data) || isStr(data.notes, 3000));
+    }
+
+    function isValidSurvey(data) {
+      return data.keys().hasAll([
+          'ownerId', 'customerName', 'customerPhone',
+          'surveyDate', 'startTime', 'endTime', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'leadId', 'customerName', 'customerPhone',
+          'address', 'locality', 'city', 'pincode',
+          'surveyDate', 'startTime', 'endTime', 'engineerName',
+          'roofType', 'proposedCapacityKw', 'status', 'sitePhotos', 'siteDimensions', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 20
+        && data.surveyDate is string && data.surveyDate.size() > 0 && data.surveyDate.size() <= 20
+        && data.startTime is string && data.startTime.size() > 0 && data.startTime.size() <= 10
+        && data.endTime is string && data.endTime.size() > 0 && data.endTime.size() <= 10
+        && data.status in ['Scheduled', 'Completed', 'Rescheduled', 'Cancelled']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('leadId' in data) || isStr(data.leadId, 128))
+        && (!('address' in data) || isStr(data.address, 300))
+        && (!('locality' in data) || isStr(data.locality, 120))
+        && (!('city' in data) || isStr(data.city, 80))
+        && (!('pincode' in data) || isStr(data.pincode, 10))
+        && (!('engineerName' in data) || isStr(data.engineerName, 100))
+        && (!('roofType' in data) || isStr(data.roofType, 60))
+        && (!('proposedCapacityKw' in data) || isNonNegNum(data.proposedCapacityKw))
+        && (!('sitePhotos' in data) || (data.sitePhotos is list && data.sitePhotos.size() <= 5))
+        && (!('siteDimensions' in data) || (data.siteDimensions is list && data.siteDimensions.size() <= 10))
+        && (!('notes' in data) || isStr(data.notes, 2000));
+    }
+
+    function isValidQuotation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'quoteNumber', 'customerName', 'customerPhone',
+          'quoteDate', 'validUntil', 'status', 'items',
+          'subtotalInr', 'gstTotalInr', 'totalAmountInr',
+          'netCustomerPayableInr', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'quoteNumber', 'leadId', 'customerName', 'customerPhone',
+          'customerEmail', 'customerAddress', 'quoteDate', 'validUntil', 'status',
+          'systemType', 'capacityKw',
+          'panelBrand', 'panelCapacityWp', 'numberOfPanels', 'panelTechnology',
+          'inverterBrand', 'inverterCapacityKw', 'inverterType', 'inverterMppt', 'inverterPhase',
+          'structureType',
+          'acCableBrand', 'acCableSizeSqmm', 'dcCableBrand', 'dcCableSizeSqmm',
+          'earthingCableSpec', 'lightningArresterSpec', 'earthingRodsCount', 'earthingEnclosure',
+          'panelWarrantyYears', 'inverterWarrantyYears',
+          'warrantySummary', 'items', 'subtotalInr', 'gstTotalInr', 'totalAmountInr',
+          'subsidyEligible', 'estimatedSubsidyInr', 'stateSubsidyInr', 'netCustomerPayableInr',
+          'paymentTerms', 'notes', 'sentAt', 'sentVia', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.quoteNumber is string && data.quoteNumber.size() > 0 && data.quoteNumber.size() <= 40
+        && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 20
+        && data.quoteDate is string && data.quoteDate.size() > 0 && data.quoteDate.size() <= 20
+        && data.validUntil is string && data.validUntil.size() > 0 && data.validUntil.size() <= 20
+        && data.status in ['Draft', 'Sent', 'Accepted', 'Rejected']
+        && data.items is list && data.items.size() > 0 && data.items.size() <= 15
+        && isNonNegNum(data.subtotalInr)
+        && isNonNegNum(data.gstTotalInr)
+        && isNonNegNum(data.totalAmountInr)
+        && isNonNegNum(data.netCustomerPayableInr)
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('leadId' in data) || isStr(data.leadId, 128))
+        && (!('customerEmail' in data) || isStr(data.customerEmail, 160))
+        && (!('customerAddress' in data) || isStr(data.customerAddress, 300))
+        && (!('panelCapacityWp' in data) || isNonNegNum(data.panelCapacityWp))
+        && (!('numberOfPanels' in data) || isNonNegNum(data.numberOfPanels))
+        && (!('panelTechnology' in data) || isStr(data.panelTechnology, 60))
+        && (!('inverterCapacityKw' in data) || isNonNegNum(data.inverterCapacityKw))
+        && (!('inverterType' in data) || isStr(data.inverterType, 40))
+        && (!('inverterMppt' in data) || isStr(data.inverterMppt, 40))
+        && (!('inverterPhase' in data) || isStr(data.inverterPhase, 40))
+        && (!('acCableBrand' in data) || isStr(data.acCableBrand, 60))
+        && (!('acCableSizeSqmm' in data) || isStr(data.acCableSizeSqmm, 30))
+        && (!('dcCableBrand' in data) || isStr(data.dcCableBrand, 60))
+        && (!('dcCableSizeSqmm' in data) || isStr(data.dcCableSizeSqmm, 30))
+        && (!('earthingCableSpec' in data) || isStr(data.earthingCableSpec, 100))
+        && (!('lightningArresterSpec' in data) || isStr(data.lightningArresterSpec, 100))
+        && (!('earthingRodsCount' in data) || isNonNegNum(data.earthingRodsCount))
+        && (!('earthingEnclosure' in data) || isStr(data.earthingEnclosure, 60))
+        && (!('panelWarrantyYears' in data) || isNonNegNum(data.panelWarrantyYears))
+        && (!('inverterWarrantyYears' in data) || isNonNegNum(data.inverterWarrantyYears))
+        && (!('estimatedSubsidyInr' in data) || isNonNegNum(data.estimatedSubsidyInr))
+        && (!('stateSubsidyInr' in data) || isNonNegNum(data.stateSubsidyInr))
+        && (!('notes' in data) || isStr(data.notes, 2000));
+    }
+
+    function isValidPaymentReceipt(data) {
+      return data.keys().hasAll([
+          'ownerId', 'receiptNumber', 'quotationId', 'quoteNumber',
+          'customerName', 'customerPhone', 'paymentType', 'paymentDate',
+          'amountInr', 'paymentMode', 'quoteTotalInr', 'previouslyPaidInr',
+          'balanceAfterPaymentInr', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'receiptNumber', 'quotationId', 'quoteNumber', 'leadId',
+          'customerName', 'customerPhone', 'customerEmail', 'customerAddress',
+          'paymentType', 'paymentDate', 'amountInr', 'paymentMode', 'transactionRef',
+          'quoteTotalInr', 'previouslyPaidInr', 'balanceAfterPaymentInr',
+          'notes', 'sentAt', 'sentVia', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.receiptNumber is string && data.receiptNumber.size() > 0 && data.receiptNumber.size() <= 40
+        && data.quotationId is string && data.quotationId.size() > 0 && data.quotationId.size() <= 128
+        && data.quoteNumber is string && data.quoteNumber.size() > 0 && data.quoteNumber.size() <= 40
+        && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 20
+        && data.paymentType in ['Advance Payment', 'In-Between / Milestone Payment', 'Final Payment']
+        && data.paymentDate is string && data.paymentDate.size() > 0 && data.paymentDate.size() <= 20
+        && isNonNegNum(data.amountInr)
+        && data.paymentMode in ['UPI', 'NEFT / RTGS / IMPS', 'Cheque', 'Cash', 'Card / Loan Disbursement']
+        && isNonNegNum(data.quoteTotalInr)
+        && isNonNegNum(data.previouslyPaidInr)
+        && isNonNegNum(data.balanceAfterPaymentInr)
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('leadId' in data) || isStr(data.leadId, 128))
+        && (!('customerEmail' in data) || isStr(data.customerEmail, 160))
+        && (!('customerAddress' in data) || isStr(data.customerAddress, 300))
+        && (!('transactionRef' in data) || isStr(data.transactionRef, 120))
+        && (!('notes' in data) || isStr(data.notes, 1000))
+        && (!('sentAt' in data) || isStr(data.sentAt, 40))
+        && (!('sentVia' in data) || isStr(data.sentVia, 40));
+    }
+
+    match /pipeline_stages/{stageId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && canAccessWorkspace(request.resource.data.ownerId)
+        && isValidStage(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidStage(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    match /leads/{leadId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && canAccessWorkspace(request.resource.data.ownerId)
+        && isValidLead(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidLead(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    match /site_surveys/{surveyId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && canAccessWorkspace(request.resource.data.ownerId)
+        && isValidSurvey(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidSurvey(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    match /quotations/{quoteId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && canAccessWorkspace(request.resource.data.ownerId)
+        && isValidQuotation(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidQuotation(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll([
+          'ownerId', 'invoiceNumber', 'quotationId', 'quoteNumber',
+          'customerName', 'customerPhone', 'invoiceDate', 'status',
+          'panelSerialNumbers', 'inverterSerialNumber', 'items',
+          'subtotalInr', 'gstTotalInr', 'totalAmountInr', 'totalPaidInr',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'invoiceNumber', 'quotationId', 'quoteNumber', 'leadId',
+          'customerName', 'customerPhone', 'customerEmail', 'customerAddress', 'customerGstin',
+          'invoiceDate', 'status', 'systemType', 'capacityKw',
+          'panelBrand', 'panelCapacityWp', 'numberOfPanels', 'panelTechnology', 'panelSerialNumbers',
+          'inverterBrand', 'inverterCapacityKw', 'inverterType', 'inverterMppt', 'inverterPhase', 'inverterSerialNumber',
+          'structureType', 'acCableBrand', 'acCableSizeSqmm', 'dcCableBrand', 'dcCableSizeSqmm',
+          'earthingCableSpec', 'lightningArresterSpec', 'earthingRodsCount', 'earthingEnclosure',
+          'panelWarrantyYears', 'inverterWarrantyYears', 'warrantySummary',
+          'items', 'subtotalInr', 'gstTotalInr', 'totalAmountInr', 'totalPaidInr',
+          'notes', 'sentAt', 'sentVia', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.invoiceNumber is string && data.invoiceNumber.size() > 0 && data.invoiceNumber.size() <= 40
+        && data.quotationId is string && data.quotationId.size() > 0 && data.quotationId.size() <= 128
+        && data.quoteNumber is string && data.quoteNumber.size() > 0 && data.quoteNumber.size() <= 40
+        && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 20
+        && data.invoiceDate is string && data.invoiceDate.size() > 0 && data.invoiceDate.size() <= 20
+        && data.status in ['Draft', 'Issued', 'Sent']
+        && data.panelSerialNumbers is list && data.panelSerialNumbers.size() <= 100
+        && data.inverterSerialNumber is string && data.inverterSerialNumber.size() <= 100
+        && (data.status == 'Draft' || (data.panelSerialNumbers.size() > 0 && data.inverterSerialNumber.size() > 0))
+        && data.items is list && data.items.size() > 0 && data.items.size() <= 15
+        && isNonNegNum(data.subtotalInr)
+        && isNonNegNum(data.gstTotalInr)
+        && isNonNegNum(data.totalAmountInr)
+        && isNonNegNum(data.totalPaidInr)
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('leadId' in data) || isStr(data.leadId, 128))
+        && (!('customerEmail' in data) || isStr(data.customerEmail, 160))
+        && (!('customerAddress' in data) || isStr(data.customerAddress, 300))
+        && (!('customerGstin' in data) || isStr(data.customerGstin, 30))
+        && (!('systemType' in data) || data.systemType in ['On-Grid', 'Hybrid', 'Off-Grid'])
+        && (!('capacityKw' in data) || isNonNegNum(data.capacityKw))
+        && (!('panelBrand' in data) || isStr(data.panelBrand, 80))
+        && (!('panelCapacityWp' in data) || isNonNegNum(data.panelCapacityWp))
+        && (!('numberOfPanels' in data) || isNonNegNum(data.numberOfPanels))
+        && (!('panelTechnology' in data) || isStr(data.panelTechnology, 60))
+        && (!('inverterBrand' in data) || isStr(data.inverterBrand, 80))
+        && (!('inverterCapacityKw' in data) || isNonNegNum(data.inverterCapacityKw))
+        && (!('inverterType' in data) || isStr(data.inverterType, 40))
+        && (!('inverterMppt' in data) || isStr(data.inverterMppt, 40))
+        && (!('inverterPhase' in data) || isStr(data.inverterPhase, 40))
+        && (!('structureType' in data) || isStr(data.structureType, 80))
+        && (!('acCableBrand' in data) || isStr(data.acCableBrand, 60))
+        && (!('acCableSizeSqmm' in data) || isStr(data.acCableSizeSqmm, 30))
+        && (!('dcCableBrand' in data) || isStr(data.dcCableBrand, 60))
+        && (!('dcCableSizeSqmm' in data) || isStr(data.dcCableSizeSqmm, 30))
+        && (!('earthingCableSpec' in data) || isStr(data.earthingCableSpec, 100))
+        && (!('lightningArresterSpec' in data) || isStr(data.lightningArresterSpec, 100))
+        && (!('earthingRodsCount' in data) || isNonNegNum(data.earthingRodsCount))
+        && (!('earthingEnclosure' in data) || isStr(data.earthingEnclosure, 60))
+        && (!('panelWarrantyYears' in data) || isNonNegNum(data.panelWarrantyYears))
+        && (!('inverterWarrantyYears' in data) || isNonNegNum(data.inverterWarrantyYears))
+        && (!('warrantySummary' in data) || isStr(data.warrantySummary, 500))
+        && (!('notes' in data) || isStr(data.notes, 2000))
+        && (!('sentAt' in data) || isStr(data.sentAt, 40))
+        && (!('sentVia' in data) || isStr(data.sentVia, 40));
+    }
+
+    match /payment_receipts/{receiptId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && canAccessWorkspace(request.resource.data.ownerId)
+        && isValidPaymentReceipt(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidPaymentReceipt(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    match /invoices/{invoiceId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && canAccessWorkspace(request.resource.data.ownerId)
+        && isValidInvoice(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidInvoice(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    function isValidPurchase(data) {
+      return data.keys().hasAll([
+          'ownerId', 'purchaseNumber', 'purchaseDate', 'vendorName', 'category',
+          'items', 'subtotalInr', 'gstTotalInr', 'totalAmountInr',
+          'paymentStatus', 'paidAmountInr', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'purchaseNumber', 'purchaseDate', 'vendorId', 'vendorName',
+          'vendorGstin', 'vendorPhone', 'vendorInvoiceNumber', 'vendorInvoiceDate',
+          'leadId', 'customerName', 'category', 'items',
+          'subtotalInr', 'gstTotalInr', 'totalAmountInr',
+          'paymentStatus', 'paidAmountInr', 'paymentMode', 'paymentRef',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.purchaseNumber is string && data.purchaseNumber.size() > 0 && data.purchaseNumber.size() <= 40
+        && data.purchaseDate is string && data.purchaseDate.size() > 0 && data.purchaseDate.size() <= 20
+        && data.vendorName is string && data.vendorName.size() > 0 && data.vendorName.size() <= 160
+        && data.category in [
+          'Solar Panels', 'Inverter', 'Mounting Structure',
+          'AC/DC Cables & Protection', 'Earthing & LA',
+          'BOS & Accessories', 'Mixed / Full Kit'
+        ]
+        && data.items is list && data.items.size() > 0 && data.items.size() <= 30
+        && isNonNegNum(data.subtotalInr)
+        && isNonNegNum(data.gstTotalInr)
+        && isNonNegNum(data.totalAmountInr)
+        && data.paymentStatus in ['Unpaid', 'Partially Paid', 'Paid']
+        && isNonNegNum(data.paidAmountInr)
+        && data.paidAmountInr <= data.totalAmountInr
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('vendorId' in data) || isStr(data.vendorId, 128))
+        && (!('vendorGstin' in data) || isStr(data.vendorGstin, 30))
+        && (!('vendorPhone' in data) || isStr(data.vendorPhone, 20))
+        && (!('vendorInvoiceNumber' in data) || isStr(data.vendorInvoiceNumber, 60))
+        && (!('vendorInvoiceDate' in data) || isStr(data.vendorInvoiceDate, 20))
+        && (!('leadId' in data) || isStr(data.leadId, 128))
+        && (!('customerName' in data) || isStr(data.customerName, 120))
+        && (!('paymentMode' in data) || data.paymentMode in ['UPI', 'NEFT / RTGS / IMPS', 'Cheque', 'Cash', 'Card / Loan Disbursement'])
+        && (!('paymentRef' in data) || isStr(data.paymentRef, 80))
+        && (!('notes' in data) || isStr(data.notes, 2000));
+    }
+
+    match /purchases/{purchaseId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && canAccessWorkspace(request.resource.data.ownerId)
+        && isValidPurchase(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidPurchase(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    function isValidVendor(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'gstin', 'phone', 'email',
+          'address', 'category', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('gstin' in data) || isStr(data.gstin, 30))
+        && (!('phone' in data) || isStr(data.phone, 20))
+        && (!('email' in data) || isStr(data.email, 160))
+        && (!('address' in data) || isStr(data.address, 300))
+        && (!('category' in data) || data.category in [
+          'Solar Panels', 'Inverter', 'Mounting Structure',
+          'AC/DC Cables & Protection', 'Earthing & LA',
+          'BOS & Accessories', 'Mixed / Full Kit'
+        ])
+        && (!('notes' in data) || isStr(data.notes, 2000));
+    }
+
+    match /vendors/{vendorId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && canAccessWorkspace(request.resource.data.ownerId)
+        && isValidVendor(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidVendor(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    function isValidModulePerm(p) {
+      return p is map
+        && p.keys().hasAll(['visible', 'read', 'create', 'edit', 'delete'])
+        && p.keys().hasOnly(['visible', 'read', 'create', 'edit', 'delete'])
+        && p.visible is bool
+        && p.read is bool
+        && p.create is bool
+        && p.edit is bool
+        && p.delete is bool;
+    }
+
+    function isValidRole(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'permissions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'description', 'isSystem', 'permissions', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.permissions is map
+        && data.permissions.keys().hasAll([
+          'pipeline', 'calendar', 'quotations', 'receipts', 'invoices', 'purchases', 'users'
+        ])
+        && data.permissions.keys().hasOnly([
+          'pipeline', 'calendar', 'quotations', 'receipts', 'invoices', 'purchases', 'users'
+        ])
+        && isValidModulePerm(data.permissions.pipeline)
+        && isValidModulePerm(data.permissions.calendar)
+        && isValidModulePerm(data.permissions.quotations)
+        && isValidModulePerm(data.permissions.receipts)
+        && isValidModulePerm(data.permissions.invoices)
+        && isValidModulePerm(data.permissions.purchases)
+        && isValidModulePerm(data.permissions.users)
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('description' in data) || isStr(data.description, 300))
+        && (!('isSystem' in data) || data.isSystem is bool);
+    }
+
+    match /roles/{roleId} {
+      allow get, list: if isDocOwner();
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidRole(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidRole(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    function isValidTeamUser(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'email', 'roleId', 'roleName', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'email', 'phone', 'roleId', 'roleName', 'active', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && data.roleId is string && data.roleId.size() > 0 && data.roleId.size() <= 128
+        && data.roleName is string && data.roleName.size() > 0 && data.roleName.size() <= 80
+        && data.active is bool
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('phone' in data) || isStr(data.phone, 20))
+        && (!('notes' in data) || isStr(data.notes, 1000));
+    }
+
+    match /team_users/{userId} {
+      allow get, list: if isDocOwner();
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidTeamUser(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidTeamUser(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+    }
+
+    function isValidWorkspaceAccess(data, emailId) {
+      return data.keys().hasAll([
+          'email', 'ownerId', 'teamUserId', 'name', 'roleId', 'roleName', 'active', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'ownerId', 'teamUserId', 'name', 'roleId', 'roleName', 'active', 'updatedAt'
+        ])
+        && data.email is string && data.email == emailId && data.email.size() > 0 && data.email.size() <= 160
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.teamUserId is string && data.teamUserId.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.roleId is string && data.roleId.size() > 0 && data.roleId.size() <= 128
+        && data.roleName is string && data.roleName.size() > 0 && data.roleName.size() <= 80
+        && data.active is bool
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40;
+    }
+
+    match /workspace_access/{emailId} {
+      allow get: if isAuthenticated()
+        && (
+          (request.auth.token.email != null
+            && request.auth.token.email_verified == true
+            && request.auth.token.email.lower() == emailId)
+          || resource.data.ownerId == request.auth.uid
+        );
+      allow list, delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidWorkspaceAccess(request.resource.data, emailId);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidWorkspaceAccess(request.resource.data, emailId)
+        && areImmutableFieldsUnchanged(['ownerId', 'email']);
+    }
+  }
+}

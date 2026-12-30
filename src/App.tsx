@@ -1,0 +1,2494 @@
+import { useEffect, useState } from 'react';
+import { User, onAuthStateChanged, signOut } from 'firebase/auth';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  Sun,
+  Kanban,
+  Calendar,
+  FileText,
+  Receipt,
+  FileCheck2,
+  ShoppingCart,
+  Users,
+  LogIn,
+  LogOut,
+  ExternalLink,
+  AlertCircle,
+} from 'lucide-react';
+import {
+  OperationType,
+  auth,
+  db,
+  handleFirestoreError,
+  signInWithGoogle,
+} from './firebase';
+import {
+  DEFAULT_PIPELINE_STAGES,
+  DEFAULT_ROLES,
+  FULL_ADMIN_PERMISSIONS,
+  Invoice,
+  MaterialPurchase,
+  PaymentReceipt,
+  PipelineStage,
+  Quotation,
+  QuoteStatus,
+  RolePermissions,
+  SiteSurvey,
+  SolarLead,
+  StageColor,
+  TeamUser,
+  UserRole,
+  Vendor,
+} from './types';
+import { PipelineView } from './components/PipelineView';
+import { LeadModal } from './components/LeadModal';
+import { StageManagerModal } from './components/StageManagerModal';
+import { CalendarView } from './components/CalendarView';
+import { SurveyModal } from './components/SurveyModal';
+import { QuotationsView } from './components/QuotationsView';
+import { QuoteModal } from './components/QuoteModal';
+import { ReceiptsView } from './components/ReceiptsView';
+import { ReceiptModal } from './components/ReceiptModal';
+import { InvoicesView } from './components/InvoicesView';
+import { InvoiceModal } from './components/InvoiceModal';
+import { PurchasesView } from './components/PurchasesView';
+import { PurchaseModal } from './components/PurchaseModal';
+import { VendorModal } from './components/VendorModal';
+import { UsersView } from './components/UsersView';
+import { SignInScreen } from './components/SignInScreen';
+import { ParsedPurchasePdf } from './lib/pdfPurchaseParser';
+
+type ActiveModule =
+  | 'pipeline'
+  | 'calendar'
+  | 'quotations'
+  | 'receipts'
+  | 'invoices'
+  | 'purchases'
+  | 'users';
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [needsBrowserOpen, setNeedsBrowserOpen] = useState(false);
+
+  const [activeModule, setActiveModule] = useState<ActiveModule>('pipeline');
+  const [stages, setStages] = useState<PipelineStage[]>([]);
+  const [leads, setLeads] = useState<SolarLead[]>([]);
+  const [surveys, setSurveys] = useState<SiteSurvey[]>([]);
+  const [quotations, setQuotations] = useState<Quotation[]>([]);
+  const [receipts, setReceipts] = useState<PaymentReceipt[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [purchases, setPurchases] = useState<MaterialPurchase[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [roles, setRoles] = useState<UserRole[]>([]);
+  const [teamUsers, setTeamUsers] = useState<TeamUser[]>([]);
+  const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
+  const [workspaceOwnerId, setWorkspaceOwnerId] = useState<string | null>(null);
+  const [memberAccess, setMemberAccess] = useState<{
+    ownerId: string;
+    roleId: string;
+    roleName: string;
+    name: string;
+    active: boolean;
+  } | null>(null);
+  const [accessDisabled, setAccessDisabled] = useState(false);
+  const [seededUserId, setSeededUserId] = useState<string | null>(null);
+  const [seededRolesUserId, setSeededRolesUserId] = useState<string | null>(null);
+
+  // Modals
+  const [leadModalOpen, setLeadModalOpen] = useState(false);
+  const [editingLead, setEditingLead] = useState<SolarLead | null>(null);
+  const [defaultLeadStageId, setDefaultLeadStageId] = useState<string | undefined>();
+  const [stageManagerOpen, setStageManagerOpen] = useState(false);
+
+  const [surveyModalOpen, setSurveyModalOpen] = useState(false);
+  const [editingSurvey, setEditingSurvey] = useState<SiteSurvey | null>(null);
+  const [defaultSurveyDate, setDefaultSurveyDate] = useState<string | undefined>();
+  const [defaultSurveyTime, setDefaultSurveyTime] = useState<string | undefined>();
+
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false);
+  const [editingQuote, setEditingQuote] = useState<Quotation | null>(null);
+  const [defaultQuoteLeadId, setDefaultQuoteLeadId] = useState<string | undefined>();
+
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [editingReceipt, setEditingReceipt] = useState<PaymentReceipt | null>(null);
+  const [defaultReceiptQuoteId, setDefaultReceiptQuoteId] = useState<string | undefined>();
+
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+  const [defaultInvoiceQuoteId, setDefaultInvoiceQuoteId] = useState<string | undefined>();
+
+  const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
+  const [editingPurchase, setEditingPurchase] = useState<MaterialPurchase | null>(null);
+  const [initialPurchasePdf, setInitialPurchasePdf] = useState<ParsedPurchasePdf | null>(null);
+  const [vendorModalOpen, setVendorModalOpen] = useState(false);
+
+  // Auth state & scoped Firestore listeners
+  useEffect(() => {
+    let unsubStages: (() => void) | null = null;
+    let unsubLeads: (() => void) | null = null;
+    let unsubSurveys: (() => void) | null = null;
+    let unsubQuotes: (() => void) | null = null;
+    let unsubReceipts: (() => void) | null = null;
+    let unsubInvoices: (() => void) | null = null;
+    let unsubPurchases: (() => void) | null = null;
+    let unsubVendors: (() => void) | null = null;
+    let unsubRoles: (() => void) | null = null;
+    let unsubTeamUsers: (() => void) | null = null;
+
+    const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
+      unsubStages?.();
+      unsubLeads?.();
+      unsubSurveys?.();
+      unsubQuotes?.();
+      unsubReceipts?.();
+      unsubInvoices?.();
+      unsubPurchases?.();
+      unsubVendors?.();
+      unsubRoles?.();
+      unsubTeamUsers?.();
+      unsubStages = null;
+      unsubLeads = null;
+      unsubSurveys = null;
+      unsubQuotes = null;
+      unsubReceipts = null;
+      unsubInvoices = null;
+      unsubPurchases = null;
+      unsubVendors = null;
+      unsubRoles = null;
+      unsubTeamUsers = null;
+
+      setUser(currentUser);
+
+      if (!currentUser) {
+        setWorkspaceOwnerId(null);
+        setMemberAccess(null);
+        setAccessDisabled(false);
+        setStages([]);
+        setLeads([]);
+        setSurveys([]);
+        setQuotations([]);
+        setReceipts([]);
+        setInvoices([]);
+        setPurchases([]);
+        setVendors([]);
+        setRoles([]);
+        setTeamUsers([]);
+        setPreviewRoleId(null);
+        setSeededUserId(null);
+        setSeededRolesUserId(null);
+        setAuthReady(true);
+        return;
+      }
+
+      let targetOwnerId = currentUser.uid;
+      let resolvedMember: {
+        ownerId: string;
+        roleId: string;
+        roleName: string;
+        name: string;
+        active: boolean;
+      } | null = null;
+
+      if (currentUser.email) {
+        try {
+          const accessSnap = await getDoc(
+            doc(db, 'workspace_access', currentUser.email.toLowerCase())
+          );
+          if (accessSnap.exists()) {
+            const d = accessSnap.data() as {
+              ownerId: string;
+              roleId: string;
+              roleName: string;
+              name: string;
+              active: boolean;
+            };
+            resolvedMember = d;
+            targetOwnerId = d.ownerId;
+            if (!d.active) {
+              setMemberAccess(d);
+              setWorkspaceOwnerId(null);
+              setAccessDisabled(true);
+              setAuthReady(true);
+              return;
+            }
+          }
+        } catch {
+          // Not a team member; continue as primary workspace owner
+        }
+      }
+
+      setMemberAccess(resolvedMember);
+      setAccessDisabled(false);
+      setWorkspaceOwnerId(targetOwnerId);
+      setAuthReady(true);
+
+      const stagesQ = query(
+        collection(db, 'pipeline_stages'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubStages = onSnapshot(
+        stagesQ,
+        async (snap) => {
+          if (!resolvedMember && snap.empty && seededUserId !== targetOwnerId) {
+            setSeededUserId(targetOwnerId);
+            try {
+              const batch = writeBatch(db);
+              const now = new Date().toISOString();
+              DEFAULT_PIPELINE_STAGES.forEach((st, idx) => {
+                const ref = doc(collection(db, 'pipeline_stages'));
+                batch.set(ref, {
+                  ownerId: targetOwnerId,
+                  name: st.name,
+                  order: idx,
+                  color: st.color,
+                  createdAt: now,
+                  updatedAt: now,
+                });
+              });
+              await batch.commit();
+            } catch (err) {
+              setAuthError(
+                `[stages-seed] ${err instanceof Error ? err.message : String(err)}`
+              );
+              handleFirestoreError(err, OperationType.WRITE, 'pipeline_stages');
+            }
+            return;
+          }
+          const loadedStages = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<PipelineStage, 'id'>),
+          }));
+          loadedStages.sort((a, b) => a.order - b.order);
+          setStages(loadedStages);
+        },
+        (err) => {
+          setAuthError(`[stages-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'pipeline_stages');
+        }
+      );
+
+      const leadsQ = query(
+        collection(db, 'leads'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubLeads = onSnapshot(
+        leadsQ,
+        (snap) => {
+          const loadedLeads = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<SolarLead, 'id'>),
+          }));
+          loadedLeads.sort((a, b) =>
+            (b.updatedAt || '').localeCompare(a.updatedAt || '')
+          );
+          setLeads(loadedLeads);
+        },
+        (err) => {
+          setAuthError(`[leads-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'leads');
+        }
+      );
+
+      const surveysQ = query(
+        collection(db, 'site_surveys'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubSurveys = onSnapshot(
+        surveysQ,
+        (snap) => {
+          const loadedSurveys = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<SiteSurvey, 'id'>),
+          }));
+          loadedSurveys.sort((a, b) =>
+            `${a.surveyDate} ${a.startTime}`.localeCompare(
+              `${b.surveyDate} ${b.startTime}`
+            )
+          );
+          setSurveys(loadedSurveys);
+        },
+        (err) => {
+          setAuthError(`[surveys-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'site_surveys');
+        }
+      );
+
+      const quotesQ = query(
+        collection(db, 'quotations'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubQuotes = onSnapshot(
+        quotesQ,
+        (snap) => {
+          const loadedQuotes = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Quotation, 'id'>),
+          }));
+          loadedQuotes.sort((a, b) =>
+            (b.updatedAt || '').localeCompare(a.updatedAt || '')
+          );
+          setQuotations(loadedQuotes);
+        },
+        (err) => {
+          setAuthError(`[quotes-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'quotations');
+        }
+      );
+
+      const receiptsQ = query(
+        collection(db, 'payment_receipts'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubReceipts = onSnapshot(
+        receiptsQ,
+        (snap) => {
+          const loadedReceipts = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<PaymentReceipt, 'id'>),
+          }));
+          loadedReceipts.sort((a, b) =>
+            (b.paymentDate || b.updatedAt || '').localeCompare(
+              a.paymentDate || a.updatedAt || ''
+            )
+          );
+          setReceipts(loadedReceipts);
+        },
+        (err) => {
+          setAuthError(`[receipts-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'payment_receipts');
+        }
+      );
+
+      const invoicesQ = query(
+        collection(db, 'invoices'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubInvoices = onSnapshot(
+        invoicesQ,
+        (snap) => {
+          const loadedInvoices = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Invoice, 'id'>),
+          }));
+          loadedInvoices.sort((a, b) =>
+            (b.invoiceDate || b.updatedAt || '').localeCompare(
+              a.invoiceDate || a.updatedAt || ''
+            )
+          );
+          setInvoices(loadedInvoices);
+        },
+        (err) => {
+          setAuthError(`[invoices-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'invoices');
+        }
+      );
+
+      const purchasesQ = query(
+        collection(db, 'purchases'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubPurchases = onSnapshot(
+        purchasesQ,
+        (snap) => {
+          const loadedPurchases = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<MaterialPurchase, 'id'>),
+          }));
+          loadedPurchases.sort((a, b) =>
+            (b.purchaseDate || b.updatedAt || '').localeCompare(
+              a.purchaseDate || a.updatedAt || ''
+            )
+          );
+          setPurchases(loadedPurchases);
+        },
+        (err) => {
+          setAuthError(`[purchases-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'purchases');
+        }
+      );
+
+      const vendorsQ = query(
+        collection(db, 'vendors'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubVendors = onSnapshot(
+        vendorsQ,
+        (snap) => {
+          const loadedVendors = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Vendor, 'id'>),
+          }));
+          loadedVendors.sort((a, b) => a.name.localeCompare(b.name));
+          setVendors(loadedVendors);
+        },
+        (err) => {
+          setAuthError(`[vendors-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'vendors');
+        }
+      );
+
+      const rolesQ = query(
+        collection(db, 'roles'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubRoles = onSnapshot(
+        rolesQ,
+        async (snap) => {
+          if (!resolvedMember && snap.empty && seededRolesUserId !== targetOwnerId) {
+            setSeededRolesUserId(targetOwnerId);
+            try {
+              const batch = writeBatch(db);
+              const now = new Date().toISOString();
+              DEFAULT_ROLES.forEach((r) => {
+                const ref = doc(collection(db, 'roles'));
+                batch.set(ref, {
+                  ownerId: targetOwnerId,
+                  name: r.name,
+                  description: r.description,
+                  isSystem: r.isSystem,
+                  permissions: r.permissions,
+                  createdAt: now,
+                  updatedAt: now,
+                });
+              });
+              await batch.commit();
+            } catch (err) {
+              setAuthError(
+                `[roles-seed] ${err instanceof Error ? err.message : String(err)}`
+              );
+              handleFirestoreError(err, OperationType.WRITE, 'roles');
+            }
+            return;
+          }
+          const loadedRoles = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<UserRole, 'id'>),
+          }));
+          loadedRoles.sort((a, b) => {
+            if (a.isSystem && !b.isSystem) return -1;
+            if (!a.isSystem && b.isSystem) return 1;
+            return a.name.localeCompare(b.name);
+          });
+          setRoles(loadedRoles);
+        },
+        (err) => {
+          setAuthError(`[roles-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'roles');
+        }
+      );
+
+      const teamUsersQ = query(
+        collection(db, 'team_users'),
+        where('ownerId', '==', targetOwnerId)
+      );
+      unsubTeamUsers = onSnapshot(
+        teamUsersQ,
+        (snap) => {
+          const loadedUsers = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<TeamUser, 'id'>),
+          }));
+          loadedUsers.sort((a, b) => a.name.localeCompare(b.name));
+          setTeamUsers(loadedUsers);
+        },
+        (err) => {
+          setAuthError(`[team-users-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'team_users');
+        }
+      );
+    });
+
+    return () => {
+      unsubAuth();
+      unsubStages?.();
+      unsubLeads?.();
+      unsubSurveys?.();
+      unsubQuotes?.();
+      unsubReceipts?.();
+      unsubInvoices?.();
+      unsubPurchases?.();
+      unsubVendors?.();
+      unsubRoles?.();
+      unsubTeamUsers?.();
+    };
+  }, [seededUserId, seededRolesUserId]);
+
+  const ensureSignedIn = async (): Promise<User | null> => {
+    if (auth.currentUser) return auth.currentUser;
+    setAuthError('');
+    setNeedsBrowserOpen(false);
+    try {
+      return await signInWithGoogle();
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request' ||
+        code === 'auth/unauthorized-domain' ||
+        window.self !== window.top
+      ) {
+        setNeedsBrowserOpen(true);
+      }
+      setAuthError(
+        err instanceof Error ? err.message : 'Google Sign-In did not complete.'
+      );
+      return null;
+    }
+  };
+
+  // Unified Lead + Contact CRUD
+  const handleSaveLead = async (
+    data: Omit<SolarLead, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to save solar leads.');
+    const now = new Date().toISOString();
+
+    const cleanPayload: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (v !== undefined) cleanPayload[k] = v;
+    }
+
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'leads', existingId), {
+          ...cleanPayload,
+          updatedAt: now,
+        });
+      } else {
+        await addDoc(collection(db, 'leads'), {
+          ...cleanPayload,
+          ownerId: workspaceOwnerId || activeUser.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'leads');
+    }
+  };
+
+  const handleMoveLeadStage = async (leadId: string, newStageId: string) => {
+    if (!auth.currentUser) return;
+    setAuthError('');
+    const targetStage = stages.find((s) => s.id === newStageId);
+    const lead = leads.find((l) => l.id === leadId);
+    if (
+      targetStage &&
+      targetStage.name.toLowerCase() === 'site survey completed' &&
+      (!lead?.sitePhotos ||
+        lead.sitePhotos.length === 0 ||
+        ((!lead.siteDimensions || lead.siteDimensions.length === 0) &&
+          !(lead.shadowFreeAreaSqFt && lead.shadowFreeAreaSqFt > 0)))
+    ) {
+      setAuthError(
+        'Cannot move to "Site Survey Completed": please upload at least 1 site photo and enter site dimensions (Length × Width) first.'
+      );
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'leads', leadId), {
+        stageId: newStageId,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      setAuthError(
+        `[move-lead] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.UPDATE, `leads/${leadId}`);
+    }
+  };
+
+  const handleDeleteLead = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'leads', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `leads/${id}`);
+    }
+  };
+
+  // Pipeline Stage CRUD
+  const handleAddStage = async (name: string, color: StageColor) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    const now = new Date().toISOString();
+    const maxOrder = stages.reduce((m, s) => Math.max(m, s.order), -1);
+    try {
+      await addDoc(collection(db, 'pipeline_stages'), {
+        ownerId: workspaceOwnerId || activeUser.uid,
+        name,
+        order: maxOrder + 1,
+        color,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'pipeline_stages');
+    }
+  };
+
+  const handleUpdateStage = async (id: string, name: string, color: StageColor) => {
+    if (!auth.currentUser) return;
+    try {
+      await updateDoc(doc(db, 'pipeline_stages', id), {
+        name,
+        color,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `pipeline_stages/${id}`);
+    }
+  };
+
+  const handleReorderStages = async (reordered: PipelineStage[]) => {
+    if (!auth.currentUser) return;
+    try {
+      const batch = writeBatch(db);
+      const now = new Date().toISOString();
+      reordered.forEach((st, idx) => {
+        batch.update(doc(db, 'pipeline_stages', st.id), {
+          order: idx,
+          updatedAt: now,
+        });
+      });
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'pipeline_stages');
+    }
+  };
+
+  const handleDeleteStage = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'pipeline_stages', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `pipeline_stages/${id}`);
+    }
+  };
+
+  const handleLoadSampleLeads = async () => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    setAuthError('');
+
+    try {
+      await activeUser.getIdToken();
+    } catch {
+      // proceed with existing token
+    }
+
+    const now = new Date().toISOString();
+
+    let targetStages = stages;
+    if (targetStages.length === 0) {
+      try {
+        const existingSnap = await getDocs(
+          query(
+            collection(db, 'pipeline_stages'),
+            where('ownerId', '==', activeUser.uid)
+          )
+        );
+        if (!existingSnap.empty) {
+          targetStages = existingSnap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<PipelineStage, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+        }
+      } catch (err) {
+        setAuthError(
+          `Checking stages: ${err instanceof Error ? err.message : String(err)}`
+        );
+        handleFirestoreError(err, OperationType.LIST, 'pipeline_stages');
+      }
+    }
+
+    if (targetStages.length === 0) {
+      const stageBatch = writeBatch(db);
+      targetStages = DEFAULT_PIPELINE_STAGES.map((st, idx) => {
+        const ref = doc(collection(db, 'pipeline_stages'));
+        const stageObj: PipelineStage = {
+          id: ref.id,
+          ownerId: workspaceOwnerId || activeUser.uid,
+          name: st.name,
+          order: idx,
+          color: st.color,
+          createdAt: now,
+          updatedAt: now,
+        };
+        stageBatch.set(ref, {
+          ownerId: workspaceOwnerId || activeUser.uid,
+          name: st.name,
+          order: idx,
+          color: st.color,
+          createdAt: now,
+          updatedAt: now,
+        });
+        return stageObj;
+      });
+      setSeededUserId(activeUser.uid);
+      try {
+        await stageBatch.commit();
+      } catch (err) {
+        setAuthError(
+          `[sample-stages-write] ${err instanceof Error ? err.message : String(err)}`
+        );
+        handleFirestoreError(err, OperationType.WRITE, 'pipeline_stages');
+      }
+    }
+
+    const stageIdAt = (idx: number) =>
+      targetStages[Math.min(idx, targetStages.length - 1)]?.id || targetStages[0].id;
+
+    const samples = [
+      {
+        contactName: 'Rajeshwari Sundaram',
+        contactPhone: '+91 98401 23456',
+        whatsappNumber: '+91 98401 23456',
+        email: 'rajeshwari.s@example.com',
+        address: 'No. 18, 3rd Main Road, Vijaya Nagar',
+        locality: 'Velachery',
+        city: 'Chennai',
+        district: 'Chennai',
+        state: 'Tamil Nadu',
+        pincode: '600042',
+        leadSource: 'Meta / Instagram Ads',
+        stageId: stageIdAt(0),
+        priority: 'Hot' as const,
+        assignedTo: 'Arun Kumar',
+        followUpDate: '2026-12-31',
+        discomName: 'TANGEDCO / TNPDCL (Tamil Nadu)',
+        consumerNumber: '09-214-018-112',
+        sanctionedLoadKw: 5,
+        connectionPhase: 'Three Phase' as const,
+        meterCategory: 'Domestic / Residential',
+        billingCycle: 'Bi-Monthly' as const,
+        avgMonthlyBillInr: 3400,
+        monthlyUnitsKwh: 420,
+        systemType: 'On-Grid' as const,
+        proposedCapacityKw: 3,
+        panelType: 'DCR (PM Surya Ghar Eligible)' as const,
+        panelBrand: 'Waaree',
+        inverterBrand: 'Growatt',
+        structureType: 'Standard Elevated (GI / HDG)',
+        roofType: 'RCC Flat Roof',
+        shadowFreeAreaSqFt: 320,
+        buildingFloors: 'G+1',
+        roofAccess: 'Easy (Staircase)',
+        shadingIssues: 'None',
+        quotedAmountInr: 195000,
+        subsidyEligible: true,
+        estimatedSubsidyInr: 78000,
+        paymentMode: 'Self-Funded',
+        notes: 'Bi-monthly EB bill ₹6,800. Clear open terrace.',
+      },
+      {
+        contactName: 'Meenakshi Iyer',
+        contactPhone: '+91 94431 77889',
+        whatsappNumber: '+91 94431 77889',
+        email: 'meenakshi.iyer@example.com',
+        address: '42, Avinashi Road, Peelamedu',
+        locality: 'Peelamedu',
+        city: 'Coimbatore',
+        district: 'Coimbatore',
+        state: 'Tamil Nadu',
+        pincode: '641004',
+        leadSource: 'Referral',
+        stageId: stageIdAt(1),
+        priority: 'Warm' as const,
+        assignedTo: 'Priya N',
+        followUpDate: '2027-01-02',
+        discomName: 'TANGEDCO / TNPDCL (Tamil Nadu)',
+        consumerNumber: '03-112-044-890',
+        sanctionedLoadKw: 3,
+        connectionPhase: 'Single Phase' as const,
+        meterCategory: 'Domestic / Residential',
+        billingCycle: 'Bi-Monthly' as const,
+        avgMonthlyBillInr: 2100,
+        monthlyUnitsKwh: 240,
+        systemType: 'On-Grid' as const,
+        proposedCapacityKw: 2,
+        panelType: 'DCR (PM Surya Ghar Eligible)' as const,
+        panelBrand: 'Tata Power Solar',
+        inverterBrand: 'Havells',
+        structureType: 'Low-Rise / Flush Mount',
+        roofType: 'RCC Flat Roof',
+        shadowFreeAreaSqFt: 210,
+        buildingFloors: 'G',
+        roofAccess: 'Easy (Staircase)',
+        shadingIssues: 'None',
+        quotedAmountInr: 138000,
+        subsidyEligible: true,
+        estimatedSubsidyInr: 60000,
+        paymentMode: 'Self-Funded',
+        notes: 'Wants quote comparison for 2 kW DCR.',
+      },
+      {
+        contactName: 'Vikramaditya Deshmukh',
+        contactPhone: '+91 98220 55441',
+        whatsappNumber: '+91 98220 55441',
+        email: 'v.deshmukh@example.com',
+        address: 'Plot 7, Baner Pashan Link Road',
+        locality: 'Baner',
+        city: 'Pune',
+        district: 'Pune',
+        state: 'Maharashtra',
+        pincode: '411045',
+        leadSource: 'Google Ads',
+        stageId: stageIdAt(3),
+        priority: 'Hot' as const,
+        assignedTo: 'Rohan S',
+        followUpDate: '2026-12-30',
+        siteSurveyDate: '2027-01-03',
+        discomName: 'MSEDCL / Mahavitaran (Maharashtra)',
+        consumerNumber: '170012349876',
+        sanctionedLoadKw: 7,
+        connectionPhase: 'Three Phase' as const,
+        meterCategory: 'Domestic / Residential',
+        billingCycle: 'Monthly' as const,
+        avgMonthlyBillInr: 5800,
+        monthlyUnitsKwh: 560,
+        systemType: 'On-Grid' as const,
+        proposedCapacityKw: 5,
+        panelType: 'DCR (PM Surya Ghar Eligible)' as const,
+        panelBrand: 'Adani Solar',
+        inverterBrand: 'Sungrow',
+        structureType: 'Standard Elevated (GI / HDG)',
+        roofType: 'RCC Flat Roof',
+        shadowFreeAreaSqFt: 520,
+        buildingFloors: 'G+2',
+        roofAccess: 'Easy (Staircase)',
+        shadingIssues: 'Partial (Trees / Water Tank)',
+        quotedAmountInr: 305000,
+        subsidyEligible: true,
+        estimatedSubsidyInr: 78000,
+        paymentMode: 'Bank Loan (JanSamarth / Solar Loan)',
+        notes: 'Site survey scheduled for Jan 3 morning.',
+      },
+      {
+        contactName: 'Ananya & Karthik Nair',
+        contactPhone: '+91 99001 66772',
+        whatsappNumber: '+91 99001 66772',
+        email: 'karthik.nair@example.com',
+        address: '12th Main, HAL 2nd Stage',
+        locality: 'Indiranagar',
+        city: 'Bengaluru',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        pincode: '560038',
+        leadSource: 'Website',
+        stageId: stageIdAt(4),
+        priority: 'Warm' as const,
+        assignedTo: 'Arun Kumar',
+        followUpDate: '2027-01-04',
+        siteSurveyDate: '2026-12-28',
+        discomName: 'BESCOM (Bengaluru, Karnataka)',
+        consumerNumber: 'BES-88412093',
+        sanctionedLoadKw: 5,
+        connectionPhase: 'Three Phase' as const,
+        meterCategory: 'Domestic / Residential',
+        billingCycle: 'Monthly' as const,
+        avgMonthlyBillInr: 4600,
+        monthlyUnitsKwh: 480,
+        systemType: 'Hybrid' as const,
+        proposedCapacityKw: 4,
+        panelType: 'Non-DCR' as const,
+        panelBrand: 'Vikram Solar',
+        inverterBrand: 'Deye (Hybrid)',
+        structureType: 'Super Elevated / Walkable Pergola',
+        roofType: 'Pergola / Terrace',
+        shadowFreeAreaSqFt: 430,
+        buildingFloors: 'G+1',
+        roofAccess: 'Easy (Staircase)',
+        shadingIssues: 'None',
+        quotedAmountInr: 345000,
+        subsidyEligible: false,
+        estimatedSubsidyInr: 0,
+        paymentMode: 'Self-Funded',
+        notes: 'Survey done. Wants walkable pergola structure.',
+      },
+      {
+        contactName: 'Harpreet Singh Gill',
+        contactPhone: '+91 98140 33219',
+        whatsappNumber: '+91 98140 33219',
+        email: 'harpreet.gill@example.com',
+        address: 'House 204, Sarabha Nagar',
+        locality: 'Sarabha Nagar',
+        city: 'Ludhiana',
+        district: 'Ludhiana',
+        state: 'Punjab',
+        pincode: '141001',
+        leadSource: 'PM Surya Ghar Portal',
+        stageId: stageIdAt(5),
+        priority: 'Hot' as const,
+        assignedTo: 'Rohan S',
+        followUpDate: '2027-01-05',
+        expectedCloseDate: '2027-01-12',
+        siteSurveyDate: '2026-12-24',
+        discomName: 'PSPCL (Punjab)',
+        consumerNumber: 'PS-300491827',
+        sanctionedLoadKw: 8,
+        connectionPhase: 'Three Phase' as const,
+        meterCategory: 'Domestic / Residential',
+        billingCycle: 'Bi-Monthly' as const,
+        avgMonthlyBillInr: 7200,
+        monthlyUnitsKwh: 750,
+        systemType: 'On-Grid' as const,
+        proposedCapacityKw: 6,
+        panelType: 'DCR (PM Surya Ghar Eligible)' as const,
+        panelBrand: 'Waaree',
+        inverterBrand: 'Solis',
+        structureType: 'Standard Elevated (GI / HDG)',
+        roofType: 'RCC Flat Roof',
+        shadowFreeAreaSqFt: 650,
+        buildingFloors: 'G+1',
+        roofAccess: 'Easy (Staircase)',
+        shadingIssues: 'None',
+        quotedAmountInr: 355000,
+        subsidyEligible: true,
+        estimatedSubsidyInr: 78000,
+        paymentMode: 'Self-Funded',
+        advancePaidInr: 50000,
+        pmSuryaGharRegNo: 'PMSG-PB-2026-09124',
+        notes: '₹50,000 advance received. Material dispatch planned.',
+      },
+    ];
+
+    try {
+      await Promise.all(
+        samples.map((item) =>
+          addDoc(collection(db, 'leads'), {
+            ...item,
+            ownerId: workspaceOwnerId || activeUser.uid,
+            createdAt: now,
+            updatedAt: now,
+          })
+        )
+      );
+    } catch (err) {
+      setAuthError(
+        `[sample-leads-write] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'leads');
+    }
+  };
+
+  const handleSaveSurvey = async (
+    data: Omit<SiteSurvey, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    syncLeadStage: boolean,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to book site surveys.');
+    const now = new Date().toISOString();
+
+    const cleanPayload: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (v !== undefined) cleanPayload[k] = v;
+    }
+
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'site_surveys', existingId), {
+          ...cleanPayload,
+          updatedAt: now,
+        });
+      } else {
+        await addDoc(collection(db, 'site_surveys'), {
+          ...cleanPayload,
+          ownerId: workspaceOwnerId || activeUser.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      if (data.leadId) {
+        const leadUpdates: Record<string, unknown> = {
+          updatedAt: now,
+        };
+        if (data.sitePhotos && data.sitePhotos.length > 0) {
+          leadUpdates.sitePhotos = data.sitePhotos;
+        }
+        if (data.siteDimensions && data.siteDimensions.length > 0) {
+          leadUpdates.siteDimensions = data.siteDimensions;
+          leadUpdates.shadowFreeAreaSqFt = Math.round(
+            data.siteDimensions.reduce((sum, d) => sum + d.lengthFt * d.widthFt, 0)
+          );
+        }
+        if (syncLeadStage) {
+          const targetStageName =
+            data.status === 'Completed'
+              ? 'site survey completed'
+              : 'site survey booked';
+          const matchedStage = stages.find(
+            (s) => s.name.toLowerCase() === targetStageName
+          );
+          leadUpdates.siteSurveyDate = data.surveyDate;
+          if (matchedStage && data.status !== 'Cancelled') {
+            leadUpdates.stageId = matchedStage.id;
+          }
+        }
+        if (Object.keys(leadUpdates).length > 1) {
+          await updateDoc(doc(db, 'leads', data.leadId), leadUpdates);
+        }
+      }
+    } catch (err) {
+      setAuthError(
+        `[survey-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'site_surveys');
+    }
+  };
+
+  const handleDeleteSurvey = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'site_surveys', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `site_surveys/${id}`);
+    }
+  };
+
+  const handleSaveQuote = async (
+    data: Omit<Quotation, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ): Promise<string | void> => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to save quotations.');
+
+    if (data.status === 'Accepted') {
+      const existingAccepted = quotations.find(
+        (q) =>
+          q.id !== existingId &&
+          q.status === 'Accepted' &&
+          (data.leadId
+            ? q.leadId === data.leadId
+            : q.customerPhone === data.customerPhone)
+      );
+      if (existingAccepted) {
+        throw new Error(
+          `Only one quote can be Accepted per customer at a time (${existingAccepted.quoteNumber} is already Accepted).`
+        );
+      }
+    }
+
+    const now = new Date().toISOString();
+
+    const cleanPayload: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (v !== undefined) cleanPayload[k] = v;
+    }
+
+    try {
+      let savedId = existingId;
+      if (existingId) {
+        await updateDoc(doc(db, 'quotations', existingId), {
+          ...cleanPayload,
+          updatedAt: now,
+        });
+      } else {
+        const docRef = await addDoc(collection(db, 'quotations'), {
+          ...cleanPayload,
+          ownerId: workspaceOwnerId || activeUser.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+        savedId = docRef.id;
+      }
+
+      if (data.leadId) {
+        await updateDoc(doc(db, 'leads', data.leadId), {
+          quotedAmountInr: data.totalAmountInr,
+          estimatedSubsidyInr: data.estimatedSubsidyInr ?? 0,
+          updatedAt: now,
+        });
+      }
+      return savedId;
+    } catch (err) {
+      setAuthError(
+        `[quote-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'quotations');
+    }
+  };
+
+  const handleDeleteQuote = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'quotations', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `quotations/${id}`);
+    }
+  };
+
+  const handleMarkQuoteSent = async (q: Quotation, via: 'WhatsApp' | 'Email') => {
+    if (!auth.currentUser) return;
+    const now = new Date().toISOString();
+    try {
+      await updateDoc(doc(db, 'quotations', q.id), {
+        status: q.status === 'Draft' ? 'Sent' : q.status,
+        sentVia: via,
+        sentAt: now,
+        updatedAt: now,
+      });
+    } catch (err) {
+      setAuthError(
+        `[quote-send] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.UPDATE, `quotations/${q.id}`);
+    }
+  };
+
+  const handleChangeQuoteStatus = async (
+    q: Quotation,
+    newStatus: QuoteStatus
+  ) => {
+    if (!auth.currentUser) return;
+    setAuthError('');
+    if (newStatus === 'Accepted') {
+      const existingAccepted = quotations.find(
+        (other) =>
+          other.id !== q.id &&
+          other.status === 'Accepted' &&
+          (q.leadId
+            ? other.leadId === q.leadId
+            : other.customerPhone === q.customerPhone)
+      );
+      if (existingAccepted) {
+        setAuthError(
+          `Only one quote can be Accepted per customer at a time (${existingAccepted.quoteNumber} is already Accepted).`
+        );
+        return;
+      }
+    }
+    const now = new Date().toISOString();
+    try {
+      await updateDoc(doc(db, 'quotations', q.id), {
+        status: newStatus,
+        updatedAt: now,
+      });
+    } catch (err) {
+      setAuthError(
+        `[quote-status] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.UPDATE, `quotations/${q.id}`);
+    }
+  };
+
+  const nextQuoteNumber = `QT-${new Date().getFullYear()}-${String(
+    quotations.length + 1
+  ).padStart(3, '0')}`;
+
+  const handleSaveReceipt = async (
+    data: Omit<PaymentReceipt, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to save payment receipts.');
+    const now = new Date().toISOString();
+
+    const cleanPayload: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (v !== undefined) cleanPayload[k] = v;
+    }
+
+    try {
+      let savedId = existingId;
+      if (existingId) {
+        await updateDoc(doc(db, 'payment_receipts', existingId), {
+          ...cleanPayload,
+          updatedAt: now,
+        });
+      } else {
+        const docRef = await addDoc(collection(db, 'payment_receipts'), {
+          ...cleanPayload,
+          ownerId: workspaceOwnerId || activeUser.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+        savedId = docRef.id;
+      }
+
+      if (data.leadId) {
+        const otherReceipts = receipts.filter(
+          (r) => r.leadId === data.leadId && r.id !== savedId
+        );
+        const allLeadReceipts = [
+          ...otherReceipts,
+          {
+            id: savedId || 'new',
+            ownerId: workspaceOwnerId || activeUser.uid,
+            createdAt: now,
+            updatedAt: now,
+            ...data,
+          },
+        ];
+        const advancePaidInr = allLeadReceipts
+          .filter((r) => r.paymentType === 'Advance Payment')
+          .reduce((s, r) => s + (r.amountInr || 0), 0);
+        const finalPaymentInr = allLeadReceipts
+          .filter((r) => r.paymentType === 'Final Payment')
+          .reduce((s, r) => s + (r.amountInr || 0), 0);
+        await updateDoc(doc(db, 'leads', data.leadId), {
+          advancePaidInr,
+          finalPaymentInr,
+          updatedAt: now,
+        });
+      }
+
+      // Auto-create Draft Tax Invoice once 100% of Accepted Quote value is received
+      const linkedQuote = quotations.find((q) => q.id === data.quotationId);
+      const quoteReceipts = receipts.filter(
+        (r) => r.quotationId === data.quotationId && r.id !== savedId
+      );
+      const totalPaidForQuote =
+        quoteReceipts.reduce((s, r) => s + (r.amountInr || 0), 0) +
+        (Number(data.amountInr) || 0);
+      const alreadyHasInvoice = invoices.some(
+        (inv) => inv.quotationId === data.quotationId
+      );
+      if (
+        linkedQuote &&
+        linkedQuote.status === 'Accepted' &&
+        linkedQuote.totalAmountInr > 0 &&
+        totalPaidForQuote >= linkedQuote.totalAmountInr &&
+        !alreadyHasInvoice
+      ) {
+        const draftPayload: Record<string, unknown> = {
+          ownerId: workspaceOwnerId || activeUser.uid,
+          invoiceNumber: nextInvoiceNumber,
+          quotationId: linkedQuote.id,
+          quoteNumber: linkedQuote.quoteNumber,
+          customerName: linkedQuote.customerName,
+          customerPhone: linkedQuote.customerPhone,
+          invoiceDate: data.paymentDate,
+          status: 'Draft',
+          panelSerialNumbers: [],
+          inverterSerialNumber: '',
+          items: linkedQuote.items,
+          subtotalInr: linkedQuote.subtotalInr,
+          gstTotalInr: linkedQuote.gstTotalInr,
+          totalAmountInr: linkedQuote.totalAmountInr,
+          totalPaidInr: totalPaidForQuote,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const optionalFields: Array<[string, unknown]> = [
+          ['leadId', linkedQuote.leadId],
+          ['customerEmail', linkedQuote.customerEmail],
+          ['customerAddress', linkedQuote.customerAddress],
+          ['systemType', linkedQuote.systemType],
+          ['capacityKw', linkedQuote.capacityKw],
+          ['panelBrand', linkedQuote.panelBrand],
+          ['panelCapacityWp', linkedQuote.panelCapacityWp],
+          ['numberOfPanels', linkedQuote.numberOfPanels],
+          ['panelTechnology', linkedQuote.panelTechnology],
+          ['inverterBrand', linkedQuote.inverterBrand],
+          ['inverterCapacityKw', linkedQuote.inverterCapacityKw],
+          ['inverterType', linkedQuote.inverterType],
+          ['inverterMppt', linkedQuote.inverterMppt],
+          ['inverterPhase', linkedQuote.inverterPhase],
+          ['structureType', linkedQuote.structureType],
+          ['acCableBrand', linkedQuote.acCableBrand],
+          ['acCableSizeSqmm', linkedQuote.acCableSizeSqmm],
+          ['dcCableBrand', linkedQuote.dcCableBrand],
+          ['dcCableSizeSqmm', linkedQuote.dcCableSizeSqmm],
+          ['earthingCableSpec', linkedQuote.earthingCableSpec],
+          ['lightningArresterSpec', linkedQuote.lightningArresterSpec],
+          ['earthingRodsCount', linkedQuote.earthingRodsCount],
+          ['earthingEnclosure', linkedQuote.earthingEnclosure],
+          ['panelWarrantyYears', linkedQuote.panelWarrantyYears],
+          ['inverterWarrantyYears', linkedQuote.inverterWarrantyYears],
+          ['warrantySummary', linkedQuote.warrantySummary],
+        ];
+        for (const [k, v] of optionalFields) {
+          if (v !== undefined) draftPayload[k] = v;
+        }
+        await addDoc(collection(db, 'invoices'), draftPayload);
+      }
+    } catch (err) {
+      setAuthError(
+        `[receipt-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'payment_receipts');
+    }
+  };
+
+  const handleDeleteReceipt = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'payment_receipts', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `payment_receipts/${id}`);
+    }
+  };
+
+  const handleMarkReceiptSent = async (
+    r: PaymentReceipt,
+    via: 'WhatsApp' | 'Email'
+  ) => {
+    if (!auth.currentUser) return;
+    const now = new Date().toISOString();
+    try {
+      await updateDoc(doc(db, 'payment_receipts', r.id), {
+        sentVia: via,
+        sentAt: now,
+        updatedAt: now,
+      });
+    } catch (err) {
+      setAuthError(
+        `[receipt-send] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.UPDATE, `payment_receipts/${r.id}`);
+    }
+  };
+
+  const nextReceiptNumber = `RCPT-${new Date().getFullYear()}-${String(
+    receipts.length + 1
+  ).padStart(3, '0')}`;
+
+  const handleSaveInvoice = async (
+    data: Omit<Invoice, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to issue invoices.');
+    const now = new Date().toISOString();
+
+    const cleanPayload: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (v !== undefined) cleanPayload[k] = v;
+    }
+
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'invoices', existingId), {
+          ...cleanPayload,
+          updatedAt: now,
+        });
+      } else {
+        await addDoc(collection(db, 'invoices'), {
+          ...cleanPayload,
+          ownerId: workspaceOwnerId || activeUser.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    } catch (err) {
+      setAuthError(
+        `[invoice-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'invoices');
+    }
+  };
+
+  const handleDeleteInvoice = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'invoices', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `invoices/${id}`);
+    }
+  };
+
+  const handleMarkInvoiceSent = async (
+    inv: Invoice,
+    via: 'WhatsApp' | 'Email'
+  ) => {
+    if (!auth.currentUser) return;
+    const now = new Date().toISOString();
+    try {
+      await updateDoc(doc(db, 'invoices', inv.id), {
+        status: 'Sent',
+        sentVia: via,
+        sentAt: now,
+        updatedAt: now,
+      });
+    } catch (err) {
+      setAuthError(
+        `[invoice-send] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.UPDATE, `invoices/${inv.id}`);
+    }
+  };
+
+  const nextInvoiceNumber = `INV-${new Date().getFullYear()}-${String(
+    invoices.length + 1
+  ).padStart(3, '0')}`;
+
+  const handleSavePurchase = async (
+    data: Omit<MaterialPurchase, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to record purchases.');
+
+    const now = new Date().toISOString();
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'purchases', existingId), {
+          ...data,
+          updatedAt: now,
+        });
+      } else {
+        await addDoc(collection(db, 'purchases'), {
+          ...data,
+          ownerId: workspaceOwnerId || activeUser.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    } catch (err) {
+      setAuthError(
+        `[purchase-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'purchases');
+    }
+  };
+
+  const handleDeletePurchase = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'purchases', id));
+    } catch (err) {
+      setAuthError(
+        `[purchase-delete] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.DELETE, `purchases/${id}`);
+    }
+  };
+
+  const nextPurchaseNumber = `PUR-${new Date().getFullYear()}-${String(
+    purchases.length + 1
+  ).padStart(3, '0')}`;
+
+  const handleSaveVendor = async (
+    data: Omit<Vendor, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ): Promise<string | void> => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to manage vendors.');
+
+    const now = new Date().toISOString();
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'vendors', existingId), {
+          ...data,
+          updatedAt: now,
+        });
+        return existingId;
+      } else {
+        const docRef = await addDoc(collection(db, 'vendors'), {
+          ...data,
+          ownerId: workspaceOwnerId || activeUser.uid,
+          createdAt: now,
+          updatedAt: now,
+        });
+        return docRef.id;
+      }
+    } catch (err) {
+      setAuthError(
+        `[vendor-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'vendors');
+    }
+  };
+
+  const handleDeleteVendor = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'vendors', id));
+    } catch (err) {
+      setAuthError(
+        `[vendor-delete] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.DELETE, `vendors/${id}`);
+    }
+  };
+
+  const handleSaveTeamUser = async (
+    data: Omit<TeamUser, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to manage users.');
+
+    const now = new Date().toISOString();
+    const targetOwner = workspaceOwnerId || activeUser.uid;
+    const cleanEmail = data.email.trim().toLowerCase();
+    try {
+      let teamUserId = existingId;
+      const prevUser = existingId
+        ? teamUsers.find((u) => u.id === existingId)
+        : undefined;
+
+      if (existingId) {
+        await updateDoc(doc(db, 'team_users', existingId), {
+          ...data,
+          email: cleanEmail,
+          updatedAt: now,
+        });
+      } else {
+        const ref = await addDoc(collection(db, 'team_users'), {
+          ...data,
+          email: cleanEmail,
+          ownerId: targetOwner,
+          createdAt: now,
+          updatedAt: now,
+        });
+        teamUserId = ref.id;
+      }
+
+      if (prevUser && prevUser.email.toLowerCase() !== cleanEmail) {
+        await deleteDoc(
+          doc(db, 'workspace_access', prevUser.email.toLowerCase())
+        ).catch(() => {});
+      }
+
+      await setDoc(doc(db, 'workspace_access', cleanEmail), {
+        email: cleanEmail,
+        ownerId: targetOwner,
+        teamUserId: teamUserId || '',
+        name: data.name,
+        roleId: data.roleId,
+        roleName: data.roleName,
+        active: data.active,
+        updatedAt: now,
+      });
+    } catch (err) {
+      setAuthError(
+        `[user-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'team_users');
+    }
+  };
+
+  const handleDeleteTeamUser = async (id: string) => {
+    try {
+      const target = teamUsers.find((u) => u.id === id);
+      await deleteDoc(doc(db, 'team_users', id));
+      if (target?.email) {
+        await deleteDoc(
+          doc(db, 'workspace_access', target.email.toLowerCase())
+        ).catch(() => {});
+      }
+    } catch (err) {
+      setAuthError(
+        `[user-delete] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.DELETE, `team_users/${id}`);
+    }
+  };
+
+  const handleSaveRole = async (
+    data: Omit<UserRole, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in with Google to manage roles.');
+
+    const now = new Date().toISOString();
+    const targetOwner = workspaceOwnerId || activeUser.uid;
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'roles', existingId), {
+          ...data,
+          updatedAt: now,
+        });
+        // Sync updated roleName on any team users using this role
+        const affected = teamUsers.filter(
+          (u) => u.roleId === existingId && u.roleName !== data.name
+        );
+        for (const u of affected) {
+          await updateDoc(doc(db, 'team_users', u.id), {
+            roleName: data.name,
+            updatedAt: now,
+          });
+          await setDoc(
+            doc(db, 'workspace_access', u.email.toLowerCase()),
+            {
+              email: u.email.toLowerCase(),
+              ownerId: targetOwner,
+              teamUserId: u.id,
+              name: u.name,
+              roleId: u.roleId,
+              roleName: data.name,
+              active: u.active,
+              updatedAt: now,
+            },
+            { merge: true }
+          );
+        }
+      } else {
+        await addDoc(collection(db, 'roles'), {
+          ...data,
+          ownerId: targetOwner,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    } catch (err) {
+      setAuthError(
+        `[role-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'roles');
+    }
+  };
+
+  const handleDeleteRole = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'roles', id));
+      if (previewRoleId === id) setPreviewRoleId(null);
+    } catch (err) {
+      setAuthError(
+        `[role-delete] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.DELETE, `roles/${id}`);
+    }
+  };
+
+  const previewRole = previewRoleId
+    ? roles.find((r) => r.id === previewRoleId) || null
+    : null;
+
+  const memberRole = memberAccess
+    ? roles.find((r) => r.id === memberAccess.roleId) || null
+    : null;
+
+  const effectivePermissions: RolePermissions = previewRole
+    ? previewRole.permissions
+    : memberRole
+      ? memberRole.permissions
+      : FULL_ADMIN_PERMISSIONS;
+
+  useEffect(() => {
+    if (!effectivePermissions[activeModule]?.visible) {
+      const order: ActiveModule[] = [
+        'pipeline',
+        'calendar',
+        'quotations',
+        'receipts',
+        'invoices',
+        'purchases',
+        'users',
+      ];
+      const firstVisible = order.find((m) => effectivePermissions[m]?.visible);
+      if (firstVisible) {
+        setActiveModule(firstVisible);
+      }
+    }
+  }, [activeModule, effectivePermissions]);
+
+  const standaloneUrl = (() => {
+    const u = new URL(window.location.href);
+    if (u.hostname === '127.0.0.1') u.hostname = 'localhost';
+    return u.toString();
+  })();
+
+  const displayedStages: PipelineStage[] =
+    stages.length > 0
+      ? stages
+      : DEFAULT_PIPELINE_STAGES.map((st, idx) => ({
+          id: `preview-${idx}`,
+          ownerId: '',
+          name: st.name,
+          order: idx,
+          color: st.color,
+          createdAt: '',
+          updatedAt: '',
+        }));
+
+  const mobileScreenTitle: Record<ActiveModule, string> = {
+    pipeline: 'Solar Pipeline',
+    calendar: 'Site Surveys',
+    quotations: 'Quotations',
+    receipts: 'Billing & Receipts',
+    invoices: 'Billing & Invoices',
+    purchases: 'Purchases',
+    users: 'Users & Roles',
+  };
+
+  if (!authReady) {
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-slate-50 px-4">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-md animate-pulse">
+          <Sun className="h-6 w-6" />
+        </div>
+        <p className="mt-3 text-xs font-medium text-slate-500">
+          Loading SuryaFlow CRM...
+        </p>
+      </div>
+    );
+  }
+
+  if (user && accessDisabled) {
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-slate-50 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-lg">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+            <AlertCircle className="h-6 w-6" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900">
+            Workspace Access Disabled
+          </h2>
+          <p className="mt-1.5 text-xs text-slate-500">
+            Your account (<strong>{user.email}</strong>) is currently hidden or disabled by the workspace Administrator.
+          </p>
+          <button
+            type="button"
+            onClick={() => signOut(auth)}
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <SignInScreen
+        onGoogleSignIn={ensureSignedIn}
+        authError={authError}
+        needsBrowserOpen={needsBrowserOpen}
+        standaloneUrl={standaloneUrl}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-24 md:pb-6">
+      {/* Native Mobile Top App Bar (< md) */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md md:hidden pt-[env(safe-area-inset-top)]">
+        <div className="flex h-14 items-center justify-between px-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
+              <Sun className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold leading-tight text-slate-900">
+                {mobileScreenTitle[activeModule]}
+              </h1>
+              <p className="text-[10px] font-medium text-slate-500">
+                SuryaFlow CRM
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {authReady && !user && (
+              <button
+                type="button"
+                onClick={ensureSignedIn}
+                className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white active:scale-95 transition"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Sign in
+              </button>
+            )}
+            {user && (
+              <button
+                type="button"
+                onClick={() => signOut(auth)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-600 active:scale-95 transition"
+                title={`Signed in as ${user.displayName || user.email} — Tap to sign out`}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Native Segmented Switcher for Billing (Receipts / Invoices) on Mobile */}
+        {(activeModule === 'receipts' || activeModule === 'invoices') && (
+          <div className="px-4 pb-2.5">
+            <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setActiveModule('receipts')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                  activeModule === 'receipts'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                Receipts ({receipts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModule('invoices')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                  activeModule === 'invoices'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                <FileCheck2 className="h-3.5 w-3.5" />
+                Invoices ({invoices.length})
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Desktop Top Navigation (md+) */}
+      <header className="sticky top-0 z-30 hidden border-b border-slate-200 bg-white md:block">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-6 py-3">
+          <div className="flex items-center gap-5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
+                <Sun className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-base font-bold leading-tight text-slate-900">
+                  SuryaFlow CRM
+                </h1>
+                <p className="text-[11px] font-medium text-slate-500">
+                  Indian Residential Solar
+                </p>
+              </div>
+            </div>
+
+            <nav className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+              {effectivePermissions.pipeline.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('pipeline')}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    activeModule === 'pipeline'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Kanban className="h-4 w-4" />
+                  Pipeline
+                  <span className="ml-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
+                    {leads.length}
+                  </span>
+                </button>
+              )}
+              {effectivePermissions.calendar.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('calendar')}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    activeModule === 'calendar'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Calendar className="h-4 w-4" />
+                  Site Survey
+                  <span className="ml-0.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
+                    {surveys.length}
+                  </span>
+                </button>
+              )}
+              {effectivePermissions.quotations.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('quotations')}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    activeModule === 'quotations'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FileText className="h-4 w-4" />
+                  Quotations
+                  <span className="ml-0.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
+                    {quotations.length}
+                  </span>
+                </button>
+              )}
+              {effectivePermissions.receipts.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('receipts')}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    activeModule === 'receipts'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Receipt className="h-4 w-4" />
+                  Receipts
+                  <span className="ml-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                    {receipts.length}
+                  </span>
+                </button>
+              )}
+              {effectivePermissions.invoices.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('invoices')}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    activeModule === 'invoices'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FileCheck2 className="h-4 w-4" />
+                  Invoices
+                  <span className="ml-0.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                    {invoices.length}
+                  </span>
+                </button>
+              )}
+              {effectivePermissions.purchases.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('purchases')}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    activeModule === 'purchases'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <ShoppingCart className="h-4 w-4" />
+                  Purchases
+                  <span className="ml-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
+                    {purchases.length}
+                  </span>
+                </button>
+              )}
+              {effectivePermissions.users.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('users')}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    activeModule === 'users'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Users className="h-4 w-4" />
+                  Users
+                  <span className="ml-0.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
+                    {teamUsers.length}
+                  </span>
+                </button>
+              )}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {authReady && !user && (
+              <button
+                type="button"
+                onClick={ensureSignedIn}
+                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+              >
+                <LogIn className="h-4 w-4" />
+                Sign in with Google
+              </button>
+            )}
+            {user && (
+              <div className="flex items-center gap-2.5">
+                <div className="text-right">
+                  <div className="text-xs font-semibold text-slate-800">
+                    {user.displayName || 'Signed In'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">{user.email}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => signOut(auth)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  title="Sign out"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-[1600px] px-3 py-3 md:px-6 md:py-5 space-y-3 md:space-y-4">
+        {previewRole && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-900">
+            <div>
+              Previewing CRM as role: <strong>{previewRole.name}</strong> — hidden modules are removed from navigation.
+            </div>
+            <button
+              type="button"
+              onClick={() => setPreviewRoleId(null)}
+              className="rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700"
+            >
+              Exit Role Preview
+            </button>
+          </div>
+        )}
+        {authError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>{authError}</span>
+            </div>
+            {needsBrowserOpen && (
+              <a
+                href={standaloneUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+              >
+                Open in Browser to Sign In
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+        )}
+
+        {authReady && !user && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 shadow-2xs">
+            <span>
+              Sign in with Google to save solar leads, site survey appointments,
+              quotations, and custom pipeline stages to your workspace.
+            </span>
+            <button
+              type="button"
+              onClick={ensureSignedIn}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Sign in with Google
+            </button>
+          </div>
+        )}
+
+        {activeModule === 'pipeline' && (
+          <PipelineView
+            stages={displayedStages}
+            leads={leads}
+            onAddLead={(stageId) => {
+              setEditingLead(null);
+              setDefaultLeadStageId(stageId || displayedStages[0]?.id);
+              setLeadModalOpen(true);
+            }}
+            onEditLead={(lead) => {
+              setEditingLead(lead);
+              setDefaultLeadStageId(undefined);
+              setLeadModalOpen(true);
+            }}
+            onMoveLeadStage={handleMoveLeadStage}
+            onOpenStageManager={() => setStageManagerOpen(true)}
+            onLoadSampleLeads={handleLoadSampleLeads}
+          />
+        )}
+
+        {activeModule === 'calendar' && (
+          <CalendarView
+            surveys={surveys}
+            onBookSurvey={(date, time) => {
+              setEditingSurvey(null);
+              setDefaultSurveyDate(date);
+              setDefaultSurveyTime(time);
+              setSurveyModalOpen(true);
+            }}
+            onEditSurvey={(s) => {
+              setEditingSurvey(s);
+              setDefaultSurveyDate(undefined);
+              setDefaultSurveyTime(undefined);
+              setSurveyModalOpen(true);
+            }}
+          />
+        )}
+
+        {activeModule === 'quotations' && (
+          <QuotationsView
+            quotations={quotations}
+            receipts={receipts}
+            onCreateQuote={() => {
+              setEditingQuote(null);
+              setDefaultQuoteLeadId(undefined);
+              setQuoteModalOpen(true);
+            }}
+            onEditQuote={(q) => {
+              setEditingQuote(q);
+              setDefaultQuoteLeadId(undefined);
+              setQuoteModalOpen(true);
+            }}
+            onMarkSent={handleMarkQuoteSent}
+            onStatusChange={handleChangeQuoteStatus}
+            onRecordPayment={(q) => {
+              setActiveModule('receipts');
+              setEditingReceipt(null);
+              setDefaultReceiptQuoteId(q.id);
+              setReceiptModalOpen(true);
+            }}
+          />
+        )}
+
+        {activeModule === 'receipts' && (
+          <ReceiptsView
+            receipts={receipts}
+            quotations={quotations}
+            invoices={invoices}
+            onCreateReceipt={(qId) => {
+              setEditingReceipt(null);
+              setDefaultReceiptQuoteId(qId);
+              setReceiptModalOpen(true);
+            }}
+            onEditReceipt={(r) => {
+              setEditingReceipt(r);
+              setDefaultReceiptQuoteId(undefined);
+              setReceiptModalOpen(true);
+            }}
+            onMarkSent={handleMarkReceiptSent}
+            onCreateInvoice={(qId) => {
+              setActiveModule('invoices');
+              setEditingInvoice(null);
+              setDefaultInvoiceQuoteId(qId);
+              setInvoiceModalOpen(true);
+            }}
+            onEditInvoice={(inv) => {
+              setActiveModule('invoices');
+              setEditingInvoice(inv);
+              setDefaultInvoiceQuoteId(undefined);
+              setInvoiceModalOpen(true);
+            }}
+          />
+        )}
+
+        {activeModule === 'invoices' && (
+          <InvoicesView
+            invoices={invoices}
+            onEditInvoice={(inv) => {
+              setEditingInvoice(inv);
+              setDefaultInvoiceQuoteId(undefined);
+              setInvoiceModalOpen(true);
+            }}
+            onMarkSent={handleMarkInvoiceSent}
+          />
+        )}
+
+        {activeModule === 'purchases' && (
+          <PurchasesView
+            purchases={purchases}
+            vendorCount={vendors.length}
+            onCreatePurchase={() => {
+              setEditingPurchase(null);
+              setInitialPurchasePdf(null);
+              setPurchaseModalOpen(true);
+            }}
+            onCreateFromPdf={(parsed) => {
+              setEditingPurchase(null);
+              setInitialPurchasePdf(parsed);
+              setPurchaseModalOpen(true);
+            }}
+            onEditPurchase={(p) => {
+              setEditingPurchase(p);
+              setInitialPurchasePdf(null);
+              setPurchaseModalOpen(true);
+            }}
+            onManageVendors={() => setVendorModalOpen(true)}
+          />
+        )}
+
+        {activeModule === 'users' && effectivePermissions.users.visible && (
+          <UsersView
+            users={teamUsers}
+            roles={roles}
+            canCreate={effectivePermissions.users.create}
+            canEdit={effectivePermissions.users.edit}
+            canDelete={effectivePermissions.users.delete}
+            previewRoleId={previewRoleId}
+            onChangePreviewRole={setPreviewRoleId}
+            onSaveUser={handleSaveTeamUser}
+            onDeleteUser={handleDeleteTeamUser}
+            onSaveRole={handleSaveRole}
+            onDeleteRole={handleDeleteRole}
+          />
+        )}
+      </main>
+
+      {/* Modals */}
+      {leadModalOpen && (
+        <LeadModal
+          lead={editingLead}
+          defaultStageId={defaultLeadStageId}
+          stages={displayedStages}
+          quotations={quotations}
+          surveys={surveys}
+          receipts={receipts}
+          invoices={invoices}
+          onOpenQuote={(q) => {
+            setEditingQuote(q);
+            setDefaultQuoteLeadId(undefined);
+            setQuoteModalOpen(true);
+          }}
+          onCreateQuoteForLead={(leadId) => {
+            setEditingQuote(null);
+            setDefaultQuoteLeadId(leadId);
+            setQuoteModalOpen(true);
+          }}
+          onOpenReceipt={(r) => {
+            setEditingReceipt(r);
+            setDefaultReceiptQuoteId(undefined);
+            setReceiptModalOpen(true);
+          }}
+          onRecordPaymentForQuote={(qId) => {
+            setEditingReceipt(null);
+            setDefaultReceiptQuoteId(qId);
+            setReceiptModalOpen(true);
+          }}
+          onOpenInvoice={(inv) => {
+            setEditingInvoice(inv);
+            setDefaultInvoiceQuoteId(undefined);
+            setInvoiceModalOpen(true);
+          }}
+          onClose={() => {
+            setLeadModalOpen(false);
+            setEditingLead(null);
+          }}
+          onSave={handleSaveLead}
+          onDelete={handleDeleteLead}
+        />
+      )}
+
+      {stageManagerOpen && (
+        <StageManagerModal
+          stages={displayedStages}
+          leads={leads}
+          onClose={() => setStageManagerOpen(false)}
+          onAddStage={handleAddStage}
+          onUpdateStage={handleUpdateStage}
+          onReorderStages={handleReorderStages}
+          onDeleteStage={handleDeleteStage}
+        />
+      )}
+
+      {surveyModalOpen && (
+        <SurveyModal
+          survey={editingSurvey}
+          defaultDate={defaultSurveyDate}
+          defaultTime={defaultSurveyTime}
+          leads={leads}
+          onClose={() => {
+            setSurveyModalOpen(false);
+            setEditingSurvey(null);
+          }}
+          onSave={handleSaveSurvey}
+          onDelete={handleDeleteSurvey}
+        />
+      )}
+
+      {quoteModalOpen && (
+        <QuoteModal
+          quotation={editingQuote}
+          defaultLeadId={defaultQuoteLeadId}
+          nextQuoteNumber={nextQuoteNumber}
+          leads={leads}
+          onClose={() => {
+            setQuoteModalOpen(false);
+            setEditingQuote(null);
+          }}
+          onSave={handleSaveQuote}
+          onDelete={handleDeleteQuote}
+          onRecordPayment={(qId) => {
+            setActiveModule('receipts');
+            setEditingReceipt(null);
+            setDefaultReceiptQuoteId(qId);
+            setReceiptModalOpen(true);
+          }}
+        />
+      )}
+
+      {receiptModalOpen && (
+        <ReceiptModal
+          receipt={editingReceipt}
+          defaultQuotationId={defaultReceiptQuoteId}
+          nextReceiptNumber={nextReceiptNumber}
+          quotations={quotations}
+          existingReceipts={receipts}
+          onClose={() => {
+            setReceiptModalOpen(false);
+            setEditingReceipt(null);
+          }}
+          onSave={handleSaveReceipt}
+          onDelete={handleDeleteReceipt}
+        />
+      )}
+
+      {invoiceModalOpen && (
+        <InvoiceModal
+          invoice={editingInvoice}
+          defaultQuotationId={defaultInvoiceQuoteId}
+          nextInvoiceNumber={nextInvoiceNumber}
+          quotations={quotations}
+          receipts={receipts}
+          existingInvoices={invoices}
+          onClose={() => {
+            setInvoiceModalOpen(false);
+            setEditingInvoice(null);
+          }}
+          onSave={handleSaveInvoice}
+          onDelete={handleDeleteInvoice}
+        />
+      )}
+
+      {purchaseModalOpen && (
+        <PurchaseModal
+          purchase={editingPurchase}
+          initialPdfData={initialPurchasePdf}
+          nextPurchaseNumber={nextPurchaseNumber}
+          leads={leads}
+          vendors={vendors}
+          onQuickAddVendor={(data) => handleSaveVendor(data)}
+          onClose={() => {
+            setPurchaseModalOpen(false);
+            setEditingPurchase(null);
+            setInitialPurchasePdf(null);
+          }}
+          onSave={handleSavePurchase}
+          onDelete={handleDeletePurchase}
+        />
+      )}
+
+      {vendorModalOpen && (
+        <VendorModal
+          vendors={vendors}
+          onClose={() => setVendorModalOpen(false)}
+          onSave={handleSaveVendor}
+          onDelete={handleDeleteVendor}
+        />
+      )}
+
+      {/* Native Mobile Bottom Tab Bar (< md) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="flex items-center justify-around h-16 px-1">
+          {effectivePermissions.pipeline.visible && (
+            <button
+              type="button"
+              onClick={() => setActiveModule('pipeline')}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'pipeline' ? 'text-amber-600' : 'text-slate-500'
+              }`}
+            >
+              {activeModule === 'pipeline' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <Kanban className="h-5 w-5" />
+              <span>Pipeline</span>
+            </button>
+          )}
+
+          {effectivePermissions.calendar.visible && (
+            <button
+              type="button"
+              onClick={() => setActiveModule('calendar')}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'calendar' ? 'text-amber-600' : 'text-slate-500'
+              }`}
+            >
+              {activeModule === 'calendar' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <Calendar className="h-5 w-5" />
+              <span>Surveys</span>
+            </button>
+          )}
+
+          {effectivePermissions.quotations.visible && (
+            <button
+              type="button"
+              onClick={() => setActiveModule('quotations')}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'quotations' ? 'text-amber-600' : 'text-slate-500'
+              }`}
+            >
+              {activeModule === 'quotations' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <FileText className="h-5 w-5" />
+              <span>Quotes</span>
+            </button>
+          )}
+
+          {(effectivePermissions.receipts.visible ||
+            effectivePermissions.invoices.visible) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (activeModule !== 'receipts' && activeModule !== 'invoices') {
+                  setActiveModule(
+                    effectivePermissions.receipts.visible
+                      ? 'receipts'
+                      : 'invoices'
+                  );
+                }
+              }}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'receipts' || activeModule === 'invoices'
+                  ? 'text-amber-600'
+                  : 'text-slate-500'
+              }`}
+            >
+              {(activeModule === 'receipts' || activeModule === 'invoices') && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <Receipt className="h-5 w-5" />
+              <span>Billing</span>
+            </button>
+          )}
+
+          {effectivePermissions.purchases.visible && (
+            <button
+              type="button"
+              onClick={() => setActiveModule('purchases')}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'purchases' ? 'text-amber-600' : 'text-slate-500'
+              }`}
+            >
+              {activeModule === 'purchases' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <ShoppingCart className="h-5 w-5" />
+              <span>Purchases</span>
+            </button>
+          )}
+
+          {effectivePermissions.users.visible && (
+            <button
+              type="button"
+              onClick={() => setActiveModule('users')}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'users' ? 'text-amber-600' : 'text-slate-500'
+              }`}
+            >
+              {activeModule === 'users' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <Users className="h-5 w-5" />
+              <span>Users</span>
+            </button>
+          )}
+        </div>
+      </nav>
+    </div>
+  );
+}
