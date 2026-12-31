@@ -213,6 +213,7 @@ export default function App() {
     let unsubExpenses: (() => void) | null = null;
     let unsubHolidays: (() => void) | null = null;
     let unsubLeaveRequests: (() => void) | null = null;
+    let unsubWorkspaceAccess: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
       unsubStages?.();
@@ -231,6 +232,7 @@ export default function App() {
       unsubExpenses?.();
       unsubHolidays?.();
       unsubLeaveRequests?.();
+      unsubWorkspaceAccess?.();
       unsubStages = null;
       unsubLeads = null;
       unsubSurveys = null;
@@ -247,6 +249,7 @@ export default function App() {
       unsubExpenses = null;
       unsubHolidays = null;
       unsubLeaveRequests = null;
+      unsubWorkspaceAccess = null;
 
       setUser(currentUser);
 
@@ -321,6 +324,26 @@ export default function App() {
       setAccessDisabled(false);
       setWorkspaceOwnerId(targetOwnerId);
       setAuthReady(true);
+
+      if (currentUser.email && resolvedMember) {
+        unsubWorkspaceAccess = onSnapshot(
+          doc(db, 'workspace_access', currentUser.email.toLowerCase()),
+          (snap) => {
+            if (!snap.exists()) return;
+            const d = snap.data() as {
+              ownerId: string;
+              teamUserId?: string;
+              roleId: string;
+              roleName: string;
+              name: string;
+              active: boolean;
+            };
+            setMemberAccess(d);
+            setAccessDisabled(!d.active);
+            setWorkspaceOwnerId(d.ownerId);
+          }
+        );
+      }
 
       const stagesQ = query(
         collection(db, 'pipeline_stages'),
@@ -792,6 +815,7 @@ export default function App() {
       unsubExpenses?.();
       unsubHolidays?.();
       unsubLeaveRequests?.();
+      unsubWorkspaceAccess?.();
     };
   }, [seededUserId, seededRolesUserId, seededHolidaysUserId]);
 
