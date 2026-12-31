@@ -1893,11 +1893,13 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-slate-50 px-4">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-md animate-pulse">
-          <Sun className="h-6 w-6" />
-        </div>
+        <img
+          src="/rgp-solar-crm-logo.png"
+          alt="RGP Solar CRM"
+          className="h-14 w-auto object-contain animate-pulse"
+        />
         <p className="mt-3 text-xs font-medium text-slate-500">
-          Loading SuryaFlow CRM...
+          Loading RGP Solar CRM...
         </p>
       </div>
     );
@@ -1946,15 +1948,17 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md md:hidden pt-[env(safe-area-inset-top)]">
         <div className="flex h-14 items-center justify-between px-4">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
-              <Sun className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-bold leading-tight text-slate-900">
+            <img
+              src="/rgp-solar-crm-logo.png"
+              alt="RGP Solar CRM"
+              className="h-8 w-auto shrink-0 object-contain"
+            />
+            <div className="min-w-0 border-l border-slate-200 pl-2.5">
+              <h1 className="truncate text-sm font-bold leading-tight text-slate-900">
                 {mobileScreenTitle[activeModule]}
               </h1>
               <p className="text-[10px] font-medium text-slate-500">
-                SuryaFlow CRM
+                RGP Solar CRM
               </p>
             </div>
           </div>
@@ -2098,19 +2102,14 @@ export default function App() {
                 setActiveModule('dashboard');
                 setOpenMenu(null);
               }}
-              className="flex items-center gap-2.5 text-left"
+              className="flex items-center text-left focus:outline-none"
+              title="RGP Solar CRM — Dashboard"
             >
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
-                <Sun className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="text-base font-bold leading-tight text-slate-900">
-                  SuryaFlow CRM
-                </h1>
-                <p className="text-[11px] font-medium text-slate-500">
-                  Indian Residential Solar
-                </p>
-              </div>
+              <img
+                src="/rgp-solar-crm-logo.png"
+                alt="RGP Solar CRM"
+                className="h-10 w-auto object-contain"
+              />
             </button>
 
             <nav ref={navRef} className="flex items-center gap-1">
