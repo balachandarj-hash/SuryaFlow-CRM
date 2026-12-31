@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Plus,
@@ -13,6 +13,7 @@ import {
   GripVertical,
   Sparkles,
   Mail,
+  Clock,
 } from 'lucide-react';
 import {
   INDIAN_STATES,
@@ -21,6 +22,7 @@ import {
   SolarLead,
   STAGE_COLOR_CLASSES,
   formatInr,
+  getNewLeadTatStatus,
 } from '../types';
 
 interface PipelineViewProps {
@@ -56,7 +58,20 @@ export function PipelineView({
   const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
   const [loadingSamples, setLoadingSamples] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const boardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const interval = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const newLeadStageId = useMemo(
+    () =>
+      stages.find((s) => s.name.trim().toLowerCase() === 'new lead')?.id ||
+      stages[0]?.id,
+    [stages]
+  );
 
   const handleBoardDragOver = (e: React.DragEvent) => {
     const el = boardRef.current;
@@ -341,6 +356,23 @@ export function PipelineView({
                             {formatInr(lead.quotedAmountInr)}
                           </span>
                         ) : null}
+                        {lead.stageId === newLeadStageId && (() => {
+                          const tat = getNewLeadTatStatus(lead.createdAt, nowMs);
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                tat.isBreached
+                                  ? 'bg-rose-600 text-white'
+                                  : tat.isDueSoon
+                                  ? 'bg-amber-500 text-white'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              <Clock className="h-3 w-3" />
+                              {tat.shortLabel}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <select
@@ -516,6 +548,23 @@ export function PipelineView({
                               {formatInr(lead.quotedAmountInr)}
                             </span>
                           ) : null}
+                          {lead.stageId === newLeadStageId && (() => {
+                            const tat = getNewLeadTatStatus(lead.createdAt, nowMs);
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                  tat.isBreached
+                                    ? 'bg-rose-600 text-white'
+                                    : tat.isDueSoon
+                                    ? 'bg-amber-500 text-white'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                <Clock className="h-3 w-3" />
+                                {tat.shortLabel}
+                              </span>
+                            );
+                          })()}
                         </div>
 
                         {(lead.city || lead.discomName) && (

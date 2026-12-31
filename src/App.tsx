@@ -2456,6 +2456,20 @@ export default function App() {
             purchases={purchases}
             vendors={vendors}
             teamUsers={teamUsers}
+            canEditLeads={effectivePermissions.pipeline.edit}
+            onEditLead={(lead) => {
+              setEditingLead(lead);
+              setDefaultLeadStageId(undefined);
+              setLeadModalOpen(true);
+            }}
+            onMarkContacted={async (leadId) => {
+              const contactedStage = displayedStages.find(
+                (s) => s.name.trim().toLowerCase() === 'contacted'
+              );
+              if (contactedStage) {
+                await handleMoveLeadStage(leadId, contactedStage.id);
+              }
+            }}
             onNavigate={(mod) => setActiveModule(mod)}
           />
         )}

@@ -864,4 +864,58 @@ export const DEFAULT_ROLES: {
   },
 ];
 
+export const NEW_LEAD_TAT_HOURS = 2;
+export const NEW_LEAD_TAT_MS = NEW_LEAD_TAT_HOURS * 60 * 60 * 1000;
 
+export interface NewLeadTatStatus {
+  isBreached: boolean;
+  isDueSoon: boolean;
+  elapsedMs: number;
+  remainingMs: number;
+  label: string;
+  shortLabel: string;
+}
+
+function formatDurationCompact(ms: number): string {
+  const totalMins = Math.max(0, Math.floor(ms / 60000));
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+
+export function getNewLeadTatStatus(
+  createdAt?: string,
+  nowMs: number = Date.now()
+): NewLeadTatStatus {
+  const parsed = createdAt ? new Date(createdAt).getTime() : NaN;
+  const startMs = Number.isFinite(parsed) ? parsed : nowMs;
+  const elapsedMs = Math.max(0, nowMs - startMs);
+  const remainingMs = NEW_LEAD_TAT_MS - elapsedMs;
+  const isBreached = remainingMs <= 0;
+  const isDueSoon = !isBreached && remainingMs <= 30 * 60 * 1000;
+
+  if (isBreached) {
+    const overdue = formatDurationCompact(Math.abs(remainingMs));
+    return {
+      isBreached: true,
+      isDueSoon: false,
+      elapsedMs,
+      remainingMs,
+      label: `Overdue by ${overdue}`,
+      shortLabel: `TAT +${overdue}`,
+    };
+  }
+
+  const left = formatDurationCompact(remainingMs);
+  return {
+    isBreached: false,
+    isDueSoon,
+    elapsedMs,
+    remainingMs,
+    label: `${left} left (2h TAT)`,
+    shortLabel: `${left} left`,
+  };
+}
