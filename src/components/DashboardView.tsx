@@ -25,6 +25,7 @@ import {
   MapPin,
   LogIn,
   LogOut,
+  Wallet,
 } from 'lucide-react';
 import {
   AttendanceRecord,
@@ -62,6 +63,7 @@ interface DashboardViewProps {
   payrollRecords?: PayrollRecord[];
   attendanceRecords?: AttendanceRecord[];
   currentStaff?: TeamUser | null;
+  isPayrollAdmin?: boolean;
   onSaveAttendance?: (
     staff: TeamUser,
     date: string,
@@ -89,6 +91,7 @@ interface DashboardViewProps {
       | 'receipts'
       | 'invoices'
       | 'purchases'
+      | 'attendance'
   ) => void;
 }
 
@@ -194,6 +197,7 @@ export function DashboardView({
   payrollRecords = [],
   attendanceRecords = [],
   currentStaff = null,
+  isPayrollAdmin,
   onSaveAttendance,
   vendors,
   teamUsers,
@@ -222,6 +226,47 @@ export function DashboardView({
       d.getDate()
     ).padStart(2, '0')}`;
   }, [nowMs]);
+
+  const payrollReminder = useMemo(() => {
+    const showForAdmin =
+      isPayrollAdmin ??
+      currentStaff?.roleName?.trim().toLowerCase() === 'administrator';
+    if (!showForAdmin) return null;
+
+    const activeStaffs = teamUsers.filter((u) => u.active);
+    if (activeStaffs.length === 0) return null;
+
+    const monthIso = todayIso.slice(0, 7);
+    const [y, m] = monthIso.split('-').map(Number);
+    const monthLabel =
+      y && m
+        ? new Date(y, m - 1, 1).toLocaleDateString('en-IN', {
+            month: 'long',
+            year: 'numeric',
+          })
+        : monthIso;
+
+    const monthRecords = payrollRecords.filter((p) => p.month === monthIso);
+    const activeIds = new Set(activeStaffs.map((s) => s.id));
+    const generatedCount = monthRecords.filter((p) =>
+      activeIds.has(p.userId)
+    ).length;
+    const paidCount = monthRecords.filter(
+      (p) => activeIds.has(p.userId) && p.status === 'Paid'
+    ).length;
+
+    if (generatedCount >= activeStaffs.length && paidCount >= activeStaffs.length) {
+      return null;
+    }
+
+    return {
+      monthIso,
+      monthLabel,
+      totalStaffs: activeStaffs.length,
+      generatedCount,
+      paidCount,
+    };
+  }, [isPayrollAdmin, currentStaff, teamUsers, payrollRecords, todayIso]);
 
   const todayAttendance = useMemo(() => {
     if (!currentStaff) return undefined;
@@ -975,6 +1020,43 @@ export function DashboardView({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Monthly Payroll Reminder for Administrator Balachandar */}
+      {payrollReminder && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 to-orange-50 p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-600 text-white shadow-xs">
+              <Wallet className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Monthly Payroll Reminder — Administrator Balachandar
+                </h3>
+                <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                  {payrollReminder.monthLabel}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-700">
+                {payrollReminder.generatedCount === 0
+                  ? `Payroll for ${payrollReminder.monthLabel} has not been run yet (${payrollReminder.totalStaffs} active staff). Run payroll so staff can download their monthly payslips.`
+                  : payrollReminder.generatedCount < payrollReminder.totalStaffs
+                  ? `Payroll generated for ${payrollReminder.generatedCount} of ${payrollReminder.totalStaffs} active staff for ${payrollReminder.monthLabel}. Complete the remaining payroll run.`
+                  : `Payroll generated for all ${payrollReminder.totalStaffs} staff for ${payrollReminder.monthLabel}; ${payrollReminder.totalStaffs - payrollReminder.paidCount} payout(s) still marked Pending.`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('attendance')}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-700"
+          >
+            <Wallet className="h-4 w-4" />
+            Run {payrollReminder.monthLabel} Payroll
+          </button>
         </div>
       )}
 

@@ -3307,6 +3307,7 @@ export default function App() {
             expenses={miscExpenses}
             payrollRecords={payrollRecords}
             attendanceRecords={attendanceRecords}
+            isPayrollAdmin={isLeaveApprover}
             currentStaff={
               teamUsers.find(
                 (u) =>
