@@ -878,7 +878,7 @@ export function DashboardView({
       </div>
 
       {/* Lead TAT Panels: 1 Row, 2 Columns */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Pending Leads — Yet to be Contacted (2-Hr TAT) */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs flex flex-col">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
@@ -1474,7 +1474,7 @@ export function DashboardView({
       </div>
 
       {/* Profit & Loss (P&L) Statement + Monthly GST Report */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Profit & Loss Section */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
