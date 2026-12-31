@@ -37,6 +37,7 @@ import {
   isLeaveAutoApproved,
 } from '../types';
 import { downloadPayslipPdf } from './PayslipsView';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface AttendanceViewProps {
   staffs: TeamUser[];
@@ -209,6 +210,10 @@ export function AttendanceView({
     getTodayIso().slice(0, 7)
   );
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const [monitorSort, setMonitorSort] = useState<SortState | null>({
+    key: 'staff',
+    dir: 'asc',
+  });
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [generatingPayroll, setGeneratingPayroll] = useState(false);
   const [newHolidayDate, setNewHolidayDate] = useState('2027-01-01');
@@ -983,23 +988,40 @@ export function AttendanceView({
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Staff</th>
-                  <th className="px-3 py-3">Weekly Off</th>
-                  <th className="px-3 py-3 text-center">Present</th>
-                  <th className="px-3 py-3 text-center">Half Day</th>
-                  <th className="px-3 py-3 text-center">Leave</th>
-                  <th className="px-3 py-3 text-center">Weekly Offs</th>
-                  <th className="px-3 py-3 text-center">Holiday</th>
-                  <th className="px-3 py-3 text-center">Absent</th>
-                  <th className="px-3 py-3 text-center">Paid Days</th>
-                  <th className="px-3 py-3 text-center">Attendance %</th>
+                  <SortableTh label="Staff" sortKey="staff" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Weekly Off" sortKey="weeklyOff" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" />
+                  <SortableTh label="Present" sortKey="present" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" align="center" />
+                  <SortableTh label="Half Day" sortKey="halfDay" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" align="center" />
+                  <SortableTh label="Leave" sortKey="leave" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" align="center" />
+                  <SortableTh label="Weekly Offs" sortKey="weeklyOffDays" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" align="center" />
+                  <SortableTh label="Holiday" sortKey="holiday" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" align="center" />
+                  <SortableTh label="Absent" sortKey="absent" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" align="center" />
+                  <SortableTh label="Paid Days" sortKey="paid" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" align="center" />
+                  <SortableTh label="Attendance %" sortKey="pct" sort={monitorSort} onSort={(k) => setMonitorSort((s) => toggleSort(s, k))} className="px-3 py-3" align="center" />
                   <th className="px-4 py-3 text-right">Daily Grid</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {activeStaffs.map((staff) => {
-                  const sum = computeMonthlySummary(staff.id);
-                  const weeklyOffs = getWeeklyOffsForUser(staff.id);
+                {sortRows(
+                  activeStaffs.map((staff) => ({
+                    staff,
+                    sum: computeMonthlySummary(staff.id),
+                    weeklyOffs: getWeeklyOffsForUser(staff.id),
+                  })),
+                  monitorSort,
+                  {
+                    staff: (r) => r.staff.name,
+                    weeklyOff: (r) => r.weeklyOffs.join(', '),
+                    present: (r) => r.sum.presentDays,
+                    halfDay: (r) => r.sum.halfDays,
+                    leave: (r) => r.sum.leaveDays,
+                    weeklyOffDays: (r) => r.sum.weeklyOffDays,
+                    holiday: (r) => r.sum.holidayDays,
+                    absent: (r) => r.sum.absentDays,
+                    paid: (r) => r.sum.paidDays,
+                    pct: (r) => r.sum.attendancePct,
+                  }
+                ).map(({ staff, sum, weeklyOffs }) => {
                   const isExpanded = expandedUserId === staff.id;
                   const byDate = new Map(sum.records.map((r) => [r.date, r]));
 

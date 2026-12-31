@@ -25,6 +25,7 @@ import {
   getContactedToSurveyTatStatus,
   getNewLeadTatStatus,
 } from '../types';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface PipelineViewProps {
   stages: PipelineStage[];
@@ -56,6 +57,7 @@ export function PipelineView({
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | LeadPriority>('ALL');
   const [stateFilter, setStateFilter] = useState('ALL');
+  const [sort, setSort] = useState<SortState | null>(null);
   const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
   const [loadingSamples, setLoadingSamples] = useState(false);
@@ -109,6 +111,20 @@ export function PipelineView({
       );
     });
   }, [leads, search, priorityFilter, stateFilter]);
+
+  const sortedLeads = useMemo(
+    () =>
+      sortRows(filteredLeads, sort, {
+        contact: (l) => l.contactName,
+        location: (l) => l.city || l.locality || l.state || '',
+        stage: (l) => stages.find((s) => s.id === l.stageId)?.name || '',
+        system: (l) => l.proposedCapacityKw || 0,
+        bill: (l) => l.avgMonthlyBillInr || 0,
+        quote: (l) => l.quotedAmountInr || 0,
+        priority: (l) => ({ Hot: 1, Warm: 2, Cold: 3 }[l.priority] || 4),
+      }),
+    [filteredLeads, sort, stages]
+  );
 
   const totals = useMemo(() => {
     let totalKw = 0;
@@ -655,17 +671,17 @@ export function PipelineView({
             <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Homeowner & Contact</th>
-                  <th className="px-4 py-3">Location</th>
-                  <th className="px-4 py-3">Stage</th>
-                  <th className="px-4 py-3">System & Roof</th>
-                  <th className="px-4 py-3">DISCOM & EB Bill</th>
-                  <th className="px-4 py-3">Quote & Subsidy</th>
-                  <th className="px-4 py-3">Priority</th>
+                  <SortableTh label="Homeowner & Contact" sortKey="contact" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Location" sortKey="location" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Stage" sortKey="stage" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="System & Roof" sortKey="system" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="DISCOM & EB Bill" sortKey="bill" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Quote & Subsidy" sortKey="quote" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Priority" sortKey="priority" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredLeads.length === 0 ? (
+                {sortedLeads.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
                       No leads found. Click "Add Lead" or "Load 5 Sample Leads" to get
@@ -673,7 +689,7 @@ export function PipelineView({
                     </td>
                   </tr>
                 ) : (
-                  filteredLeads.map((lead) => {
+                  sortedLeads.map((lead) => {
                     const st = stageMap.get(lead.stageId);
                     const colorStyle =
                       STAGE_COLOR_CLASSES[st?.color || 'slate'] ||

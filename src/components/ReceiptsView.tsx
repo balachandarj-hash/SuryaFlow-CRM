@@ -18,6 +18,7 @@ import {
   formatInr,
 } from '../types';
 import { buildReceiptShareText, openPrintableReceipt } from './ReceiptModal';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface ReceiptsViewProps {
   receipts: PaymentReceipt[];
@@ -48,6 +49,7 @@ export function ReceiptsView({
 }: ReceiptsViewProps) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  const [sort, setSort] = useState<SortState | null>({ key: 'receipt', dir: 'desc' });
 
   const acceptedQuotes = useMemo(
     () => quotations.filter((q) => q.status === 'Accepted'),
@@ -76,6 +78,19 @@ export function ReceiptsView({
       return matchesType && matchesSearch;
     });
   }, [receipts, search, typeFilter]);
+
+  const sorted = useMemo(
+    () =>
+      sortRows(filtered, sort, {
+        receipt: (r) => r.paymentDate || r.receiptNumber,
+        customer: (r) => r.customerName,
+        type: (r) => r.paymentType,
+        mode: (r) => r.paymentMode,
+        amount: (r) => r.amountInr || 0,
+        balance: (r) => r.balanceAfterPaymentInr || 0,
+      }),
+    [filtered, sort]
+  );
 
   const stats = useMemo(() => {
     const total = receipts.reduce((s, r) => s + (r.amountInr || 0), 0);
@@ -316,17 +331,17 @@ export function ReceiptsView({
             <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Receipt #</th>
-                  <th className="px-4 py-3">Customer &amp; Quote</th>
-                  <th className="px-4 py-3">Payment Type</th>
-                  <th className="px-4 py-3">Mode &amp; Ref</th>
-                  <th className="px-4 py-3">Amount Paid</th>
-                  <th className="px-4 py-3">Balance</th>
+                  <SortableTh label="Receipt #" sortKey="receipt" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Customer & Quote" sortKey="customer" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Payment Type" sortKey="type" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Mode & Ref" sortKey="mode" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Amount Paid" sortKey="amount" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Balance" sortKey="balance" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
                   <th className="px-4 py-3 text-right">Send / Print</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((r) => (
+                {sorted.map((r) => (
                   <tr
                     key={r.id}
                     onClick={() => onEditReceipt(r)}

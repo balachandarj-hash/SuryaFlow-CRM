@@ -19,6 +19,7 @@ import {
   TeamUser,
   formatInr,
 } from '../types';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface ExpensesViewProps {
   expenses: MiscExpense[];
@@ -64,6 +65,7 @@ export function ExpensesView({
 }: ExpensesViewProps) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | ExpenseCategory>('ALL');
+  const [sort, setSort] = useState<SortState | null>({ key: 'date', dir: 'desc' });
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<MiscExpense | null>(null);
   const [saving, setSaving] = useState(false);
@@ -135,6 +137,19 @@ export function ExpensesView({
       );
     });
   }, [expenses, search, categoryFilter]);
+
+  const sorted = useMemo(
+    () =>
+      sortRows(filtered, sort, {
+        date: (e) => e.expenseDate || e.expenseNumber,
+        category: (e) => e.category,
+        description: (e) => e.description,
+        paidBy: (e) => e.paidBy || '',
+        mode: (e) => e.paymentMode,
+        amount: (e) => e.amountInr || 0,
+      }),
+    [filtered, sort]
+  );
 
   const stats = useMemo(() => {
     const curMonth = getTodayIso().slice(0, 7);
@@ -301,24 +316,24 @@ export function ExpensesView({
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-4 py-3">Date &amp; Voucher</th>
-              <th className="px-3 py-3">Category</th>
-              <th className="px-3 py-3">Description &amp; Site</th>
-              <th className="px-3 py-3">Paid By</th>
-              <th className="px-3 py-3">Mode</th>
-              <th className="px-3 py-3 text-right">Amount (No GST)</th>
+              <SortableTh label="Date & Voucher" sortKey="date" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+              <SortableTh label="Category" sortKey="category" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} className="px-3 py-3" />
+              <SortableTh label="Description & Site" sortKey="description" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} className="px-3 py-3" />
+              <SortableTh label="Paid By" sortKey="paidBy" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} className="px-3 py-3" />
+              <SortableTh label="Mode" sortKey="mode" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} className="px-3 py-3" />
+              <SortableTh label="Amount (No GST)" sortKey="amount" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} className="px-3 py-3" align="right" />
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtered.length === 0 ? (
+            {sorted.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                   No miscellaneous expenses recorded yet. Click &ldquo;Add Misc. Expense&rdquo; to log civil work, travel, or conveyance.
                 </td>
               </tr>
             ) : (
-              filtered.map((exp) => (
+              sorted.map((exp) => (
                 <tr key={exp.id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-3 whitespace-nowrap">
                     <div className="font-bold text-slate-900">{exp.expenseNumber}</div>

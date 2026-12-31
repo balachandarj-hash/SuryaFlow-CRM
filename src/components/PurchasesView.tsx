@@ -20,6 +20,7 @@ import {
   PurchasePaymentStatus,
   formatInr,
 } from '../types';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface PurchasesViewProps {
   purchases: MaterialPurchase[];
@@ -41,6 +42,7 @@ export function PurchasesView({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | PurchasePaymentStatus>('All');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [sort, setSort] = useState<SortState | null>({ key: 'purchase', dir: 'desc' });
   const [parsingPdf, setParsingPdf] = useState(false);
   const [pdfError, setPdfError] = useState('');
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
@@ -65,6 +67,19 @@ export function PurchasesView({
       );
     });
   }, [purchases, search, statusFilter, categoryFilter]);
+
+  const sorted = useMemo(
+    () =>
+      sortRows(filtered, sort, {
+        purchase: (p) => p.purchaseDate || p.purchaseNumber,
+        vendor: (p) => p.vendorName,
+        category: (p) => p.category,
+        taxable: (p) => p.subtotalInr || 0,
+        total: (p) => p.totalAmountInr || 0,
+        status: (p) => p.paymentStatus,
+      }),
+    [filtered, sort]
+  );
 
   const stats = useMemo(() => {
     const totalSpend = purchases.reduce((s, p) => s + (p.totalAmountInr || 0), 0);
@@ -322,16 +337,16 @@ export function PurchasesView({
             <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Purchase #</th>
-                  <th className="px-4 py-3">Vendor &amp; Bill</th>
-                  <th className="px-4 py-3">Category &amp; Allocation</th>
-                  <th className="px-4 py-3">Taxable + GST</th>
-                  <th className="px-4 py-3">Total &amp; Paid</th>
-                  <th className="px-4 py-3">Status</th>
+                  <SortableTh label="Purchase #" sortKey="purchase" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Vendor & Bill" sortKey="vendor" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Category & Allocation" sortKey="category" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Taxable + GST" sortKey="taxable" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Total & Paid" sortKey="total" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Status" sortKey="status" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((p) => {
+                {sorted.map((p) => {
                   const balance = Math.max(0, (p.totalAmountInr || 0) - (p.paidAmountInr || 0));
                   const statusClass =
                     p.paymentStatus === 'Paid'

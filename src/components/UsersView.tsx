@@ -23,6 +23,7 @@ import {
   TeamUser,
   UserRole,
 } from '../types';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface UsersViewProps {
   users: TeamUser[];
@@ -82,6 +83,7 @@ export function UsersView({
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
   const [visibilityFilter, setVisibilityFilter] = useState<'ALL' | 'ACTIVE' | 'HIDDEN'>('ALL');
+  const [sort, setSort] = useState<SortState | null>({ key: 'staff', dir: 'asc' });
 
   // User Modal state
   const [userModalOpen, setUserModalOpen] = useState(false);
@@ -523,15 +525,20 @@ export function UsersView({
                 <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                   <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <th className="px-4 py-3">Staff</th>
-                      <th className="px-4 py-3">Role</th>
-                      <th className="px-4 py-3">Shift Hours</th>
-                      <th className="px-4 py-3">Visibility</th>
+                      <SortableTh label="Staff" sortKey="staff" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                      <SortableTh label="Role" sortKey="role" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                      <SortableTh label="Shift Hours" sortKey="shift" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                      <SortableTh label="Visibility" sortKey="visibility" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
                       <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredUsers.map((u) => (
+                    {sortRows(filteredUsers, sort, {
+                      staff: (u) => u.name,
+                      role: (u) => u.roleName,
+                      shift: (u) => u.shiftStart || '09:30',
+                      visibility: (u) => (u.active ? 1 : 0),
+                    }).map((u) => (
                       <tr key={u.id} className="hover:bg-slate-50/80">
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-900">

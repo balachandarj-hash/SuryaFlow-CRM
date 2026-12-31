@@ -50,6 +50,7 @@ import {
   getNewLeadTatStatus,
   isFieldGpsRequiredRole,
 } from '../types';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface DashboardViewProps {
   stages: PipelineStage[];
@@ -217,6 +218,10 @@ export function DashboardView({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
   const [gstTab, setGstTab] = useState<'output' | 'input'>('output');
+  const [gstSort, setGstSort] = useState<SortState | null>({
+    key: 'doc',
+    dir: 'desc',
+  });
   const [punchBusy, setPunchBusy] = useState<'in' | 'out' | null>(null);
   const [punchError, setPunchError] = useState('');
 
@@ -2013,11 +2018,11 @@ export function DashboardView({
               <table className="w-full text-left text-[11px]">
                 <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                   <tr>
-                    <th className="px-3 py-2">Doc #</th>
-                    <th className="px-2 py-2">Party</th>
-                    <th className="px-2 py-2 text-right">Taxable</th>
-                    <th className="px-2 py-2 text-right">GST</th>
-                    <th className="px-3 py-2 text-right">Total</th>
+                    <SortableTh label="Doc #" sortKey="doc" sort={gstSort} onSort={(k) => setGstSort((s) => toggleSort(s, k))} className="px-3 py-2" />
+                    <SortableTh label="Party" sortKey="party" sort={gstSort} onSort={(k) => setGstSort((s) => toggleSort(s, k))} className="px-2 py-2" />
+                    <SortableTh label="Taxable" sortKey="taxable" sort={gstSort} onSort={(k) => setGstSort((s) => toggleSort(s, k))} className="px-2 py-2" align="right" />
+                    <SortableTh label="GST" sortKey="gst" sort={gstSort} onSort={(k) => setGstSort((s) => toggleSort(s, k))} className="px-2 py-2" align="right" />
+                    <SortableTh label="Total" sortKey="total" sort={gstSort} onSort={(k) => setGstSort((s) => toggleSort(s, k))} className="px-3 py-2" align="right" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -2029,7 +2034,13 @@ export function DashboardView({
                         </td>
                       </tr>
                     ) : (
-                      gstReport.outputInvoices.map((inv) => (
+                      sortRows(gstReport.outputInvoices, gstSort, {
+                        doc: (inv) => inv.invoiceDate || inv.invoiceNumber,
+                        party: (inv) => inv.customerName,
+                        taxable: (inv) => inv.subtotalInr || 0,
+                        gst: (inv) => inv.gstTotalInr || 0,
+                        total: (inv) => inv.totalAmountInr || 0,
+                      }).map((inv) => (
                         <tr key={inv.id}>
                           <td className="px-3 py-2 font-semibold text-slate-900">
                             {inv.invoiceNumber}
@@ -2049,7 +2060,13 @@ export function DashboardView({
                       </td>
                     </tr>
                   ) : (
-                    gstReport.inputPurchases.map((pur) => (
+                    sortRows(gstReport.inputPurchases, gstSort, {
+                      doc: (pur) => pur.purchaseDate || pur.purchaseNumber,
+                      party: (pur) => pur.vendorName,
+                      taxable: (pur) => pur.subtotalInr || 0,
+                      gst: (pur) => pur.gstTotalInr || 0,
+                      total: (pur) => pur.totalAmountInr || 0,
+                    }).map((pur) => (
                       <tr key={pur.id}>
                         <td className="px-3 py-2 font-semibold text-slate-900">
                           {pur.purchaseNumber}

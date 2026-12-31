@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Invoice, formatInr } from '../types';
 import { buildInvoiceShareText, openPrintableInvoice } from './InvoiceModal';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface InvoicesViewProps {
   invoices: Invoice[];
@@ -22,6 +23,7 @@ export function InvoicesView({
   onMarkSent,
 }: InvoicesViewProps) {
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<SortState | null>({ key: 'invoice', dir: 'desc' });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -37,6 +39,18 @@ export function InvoicesView({
       );
     });
   }, [invoices, search]);
+
+  const sorted = useMemo(
+    () =>
+      sortRows(filtered, sort, {
+        invoice: (inv) => inv.invoiceDate || inv.invoiceNumber,
+        customer: (inv) => inv.customerName,
+        system: (inv) => inv.capacityKw || 0,
+        total: (inv) => inv.totalAmountInr || 0,
+        status: (inv) => inv.status,
+      }),
+    [filtered, sort]
+  );
 
   const handleQuickWhatsApp = async (e: React.MouseEvent, inv: Invoice) => {
     e.stopPropagation();
@@ -197,16 +211,16 @@ export function InvoicesView({
             <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Invoice #</th>
-                  <th className="px-4 py-3">Customer &amp; Quote</th>
-                  <th className="px-4 py-3">System &amp; Serial Nos.</th>
-                  <th className="px-4 py-3">Invoice Total</th>
-                  <th className="px-4 py-3">Status</th>
+                  <SortableTh label="Invoice #" sortKey="invoice" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Customer & Quote" sortKey="customer" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="System & Serial Nos." sortKey="system" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Invoice Total" sortKey="total" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Status" sortKey="status" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((inv) => {
+                {sorted.map((inv) => {
                   const isDraft = inv.status === 'Draft';
                   return (
                     <tr

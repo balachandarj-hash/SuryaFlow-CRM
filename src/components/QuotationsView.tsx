@@ -21,6 +21,7 @@ import {
   openPrintableProformaInvoice,
   openPrintableQuote,
 } from './QuoteModal';
+import { SortableTh, SortState, sortRows, toggleSort } from './SortableTh';
 
 interface QuotationsViewProps {
   quotations: Quotation[];
@@ -57,6 +58,7 @@ export function QuotationsView({
   }, [receipts]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | QuoteStatus>('ALL');
+  const [sort, setSort] = useState<SortState | null>({ key: 'quote', dir: 'desc' });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -71,6 +73,18 @@ export function QuotationsView({
       );
     });
   }, [quotations, search, statusFilter]);
+
+  const sorted = useMemo(
+    () =>
+      sortRows(filtered, sort, {
+        quote: (q) => q.quoteDate || q.quoteNumber,
+        customer: (q) => q.customerName,
+        system: (q) => q.capacityKw || 0,
+        total: (q) => q.totalAmountInr || 0,
+        status: (q) => q.status,
+      }),
+    [filtered, sort]
+  );
 
   const totalQuoted = useMemo(
     () => filtered.reduce((s, q) => s + (q.totalAmountInr || 0), 0),
@@ -287,16 +301,16 @@ export function QuotationsView({
             <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-4 py-3">Quote #</th>
-                  <th className="px-4 py-3">Customer</th>
-                  <th className="px-4 py-3">System</th>
-                  <th className="px-4 py-3">Total (incl. GST)</th>
-                  <th className="px-4 py-3">Status</th>
+                  <SortableTh label="Quote #" sortKey="quote" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Customer" sortKey="customer" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="System" sortKey="system" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Total (incl. GST)" sortKey="total" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
+                  <SortableTh label="Status" sortKey="status" sort={sort} onSort={(k) => setSort((s) => toggleSort(s, k))} />
                   <th className="px-4 py-3 text-right">Send / Print</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((q) => (
+                {sorted.map((q) => (
                   <tr
                     key={q.id}
                     onClick={() => onEditQuote(q)}
