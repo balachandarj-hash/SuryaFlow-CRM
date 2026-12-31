@@ -880,6 +880,9 @@ export function DashboardView({
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
                   {currentStaff.name} · {currentStaff.roleName}
                 </span>
+                <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                  Shift: {currentStaff.shiftStart || '09:30'} – {currentStaff.shiftEnd || '18:30'}
+                </span>
                 {gpsRequired && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
                     <MapPin className="h-3 w-3" />

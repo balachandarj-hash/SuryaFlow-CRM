@@ -3075,6 +3075,22 @@ export default function App() {
             onSaveStaffProfile={handleSaveStaffProfile}
             onSaveAttendance={handleSaveAttendance}
             onSavePayroll={handleSavePayroll}
+            onSaveShiftHours={async (staff, shiftStart, shiftEnd) => {
+              await handleSaveTeamUser(
+                {
+                  name: staff.name,
+                  email: staff.email,
+                  ...(staff.phone ? { phone: staff.phone } : {}),
+                  roleId: staff.roleId,
+                  roleName: staff.roleName,
+                  active: staff.active,
+                  shiftStart,
+                  shiftEnd,
+                  ...(staff.notes ? { notes: staff.notes } : {}),
+                },
+                staff.id
+              );
+            }}
             onOpenStaffs={() => setActiveModule('users')}
           />
         )}

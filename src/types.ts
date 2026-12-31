@@ -769,6 +769,8 @@ export interface TeamUser {
   roleId: string;
   roleName: string;
   active: boolean; // Show / Hide / Enable / Disable user
+  shiftStart?: string; // HH:MM e.g. 09:30
+  shiftEnd?: string; // HH:MM e.g. 18:30
   notes?: string;
   createdAt: string;
   updatedAt: string;

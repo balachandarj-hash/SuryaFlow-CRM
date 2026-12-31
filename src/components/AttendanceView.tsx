@@ -61,6 +61,11 @@ interface AttendanceViewProps {
     data: Omit<PayrollRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
     existingId?: string
   ) => Promise<void>;
+  onSaveShiftHours?: (
+    user: TeamUser,
+    shiftStart: string,
+    shiftEnd: string
+  ) => Promise<void>;
   onOpenStaffs: () => void;
 }
 
@@ -142,6 +147,7 @@ export function AttendanceView({
   onSaveStaffProfile,
   onSaveAttendance,
   onSavePayroll,
+  onSaveShiftHours,
   onOpenStaffs,
 }: AttendanceViewProps) {
   const [subTab, setSubTab] = useState<AttendanceSubTab>('daily');
@@ -163,6 +169,8 @@ export function AttendanceView({
         monthlySalaryInr: string;
         bankAccount: string;
         upiId: string;
+        shiftStart: string;
+        shiftEnd: string;
       }
     >
   >({});
@@ -611,8 +619,8 @@ export function AttendanceView({
               const weeklyOffs = getWeeklyOffsForUser(staff.id);
               const isScheduledOff = weeklyOffs.includes(selectedWeekday);
               const meta = dailyMetaDrafts[staff.id] || {
-                checkIn: rec?.checkIn || '09:30',
-                checkOut: rec?.checkOut || '18:30',
+                checkIn: rec?.checkIn || staff.shiftStart || '09:30',
+                checkOut: rec?.checkOut || staff.shiftEnd || '18:30',
                 notes: rec?.notes || '',
               };
 
@@ -950,6 +958,8 @@ export function AttendanceView({
               monthlySalaryInr: String(existing?.monthlySalaryInr ?? 18000),
               bankAccount: existing?.bankAccount || '',
               upiId: existing?.upiId || '',
+              shiftStart: staff.shiftStart || '09:30',
+              shiftEnd: staff.shiftEnd || '18:30',
             };
 
             const toggleDay = (day: WeekdayName) => {
@@ -979,6 +989,41 @@ export function AttendanceView({
                   <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
                     {formatInr(Number(draft.monthlySalaryInr) || 0)}/mo
                   </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Shift Start Time
+                    </label>
+                    <input
+                      type="time"
+                      value={draft.shiftStart}
+                      onChange={(e) =>
+                        setProfileDrafts((prev) => ({
+                          ...prev,
+                          [staff.id]: { ...draft, shiftStart: e.target.value },
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Shift End Time
+                    </label>
+                    <input
+                      type="time"
+                      value={draft.shiftEnd}
+                      onChange={(e) =>
+                        setProfileDrafts((prev) => ({
+                          ...prev,
+                          [staff.id]: { ...draft, shiftEnd: e.target.value },
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -1080,6 +1125,13 @@ export function AttendanceView({
                             bankAccount: draft.bankAccount,
                             upiId: draft.upiId,
                           });
+                          if (onSaveShiftHours) {
+                            await onSaveShiftHours(
+                              staff,
+                              draft.shiftStart || '09:30',
+                              draft.shiftEnd || '18:30'
+                            );
+                          }
                         } finally {
                           setSavingKey(null);
                         }

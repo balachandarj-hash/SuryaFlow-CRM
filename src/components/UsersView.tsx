@@ -91,6 +91,8 @@ export function UsersView({
   const [uPhone, setUPhone] = useState('');
   const [uRoleId, setURoleId] = useState('');
   const [uActive, setUActive] = useState(true);
+  const [uShiftStart, setUShiftStart] = useState('09:30');
+  const [uShiftEnd, setUShiftEnd] = useState('18:30');
   const [uNotes, setUNotes] = useState('');
   const [savingUser, setSavingUser] = useState(false);
   const [userError, setUserError] = useState('');
@@ -127,6 +129,8 @@ export function UsersView({
     setUPhone('');
     setURoleId(roles[0]?.id ?? '');
     setUActive(true);
+    setUShiftStart('09:30');
+    setUShiftEnd('18:30');
     setUNotes('');
     setUserError('');
     setUserModalOpen(true);
@@ -139,6 +143,8 @@ export function UsersView({
     setUPhone(u.phone ?? '');
     setURoleId(u.roleId);
     setUActive(u.active);
+    setUShiftStart(u.shiftStart || '09:30');
+    setUShiftEnd(u.shiftEnd || '18:30');
     setUNotes(u.notes ?? '');
     setUserError('');
     setUserModalOpen(true);
@@ -171,6 +177,8 @@ export function UsersView({
           roleId: selectedRole.id,
           roleName: selectedRole.name,
           active: uActive,
+          shiftStart: uShiftStart || '09:30',
+          shiftEnd: uShiftEnd || '18:30',
           ...(uNotes.trim() ? { notes: uNotes.trim() } : {}),
         },
         editingUser?.id
@@ -515,8 +523,9 @@ export function UsersView({
                 <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                   <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <th className="px-4 py-3">User</th>
+                      <th className="px-4 py-3">Staff</th>
                       <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Shift Hours</th>
                       <th className="px-4 py-3">Visibility</th>
                       <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
@@ -538,6 +547,9 @@ export function UsersView({
                             <Shield className="h-3 w-3" />
                             {u.roleName}
                           </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                          {u.shiftStart || '09:30'} – {u.shiftEnd || '18:30'}
                         </td>
                         <td className="px-4 py-3">
                           <span
@@ -825,6 +837,31 @@ export function UsersView({
                         </option>
                       ))}
                     </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Shift Start Time
+                    </label>
+                    <input
+                      type="time"
+                      value={uShiftStart}
+                      onChange={(e) => setUShiftStart(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Shift End Time
+                    </label>
+                    <input
+                      type="time"
+                      value={uShiftEnd}
+                      onChange={(e) => setUShiftEnd(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+                    />
                   </div>
                 </div>
 
