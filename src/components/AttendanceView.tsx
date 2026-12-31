@@ -15,10 +15,14 @@ import {
   Users,
   Wallet,
   MapPin,
+  Sparkles,
+  Trash2,
+  Plus,
 } from 'lucide-react';
 import {
   AttendanceRecord,
   AttendanceStatus,
+  CompanyHoliday,
   GpsLocation,
   PayrollRecord,
   StaffProfile,
@@ -33,8 +37,10 @@ interface AttendanceViewProps {
   staffProfiles: StaffProfile[];
   attendanceRecords: AttendanceRecord[];
   payrollRecords: PayrollRecord[];
+  holidays?: CompanyHoliday[];
   canCreate: boolean;
   canEdit: boolean;
+  canDelete?: boolean;
   onSaveStaffProfile: (
     user: TeamUser,
     data: {
@@ -61,6 +67,8 @@ interface AttendanceViewProps {
     data: Omit<PayrollRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
     existingId?: string
   ) => Promise<void>;
+  onSaveHoliday?: (date: string, name: string) => Promise<void>;
+  onDeleteHoliday?: (id: string) => Promise<void>;
   onSaveShiftHours?: (
     user: TeamUser,
     shiftStart: string,
@@ -100,6 +108,12 @@ const STATUS_OPTIONS: {
     short: 'WO',
     badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
     activeBtnClass: 'bg-indigo-600 text-white border-indigo-600 shadow-2xs',
+  },
+  {
+    value: 'Holiday',
+    short: 'H',
+    badgeClass: 'bg-purple-100 text-purple-800 border-purple-200',
+    activeBtnClass: 'bg-purple-600 text-white border-purple-600 shadow-2xs',
   },
   {
     value: 'Absent',
@@ -142,11 +156,15 @@ export function AttendanceView({
   staffProfiles,
   attendanceRecords,
   payrollRecords,
+  holidays = [],
   canCreate,
   canEdit,
+  canDelete = false,
   onSaveStaffProfile,
   onSaveAttendance,
   onSavePayroll,
+  onSaveHoliday,
+  onDeleteHoliday,
   onSaveShiftHours,
   onOpenStaffs,
 }: AttendanceViewProps) {
@@ -159,6 +177,9 @@ export function AttendanceView({
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [autoMarking, setAutoMarking] = useState(false);
   const [generatingPayroll, setGeneratingPayroll] = useState(false);
+  const [newHolidayDate, setNewHolidayDate] = useState('2027-01-01');
+  const [newHolidayName, setNewHolidayName] = useState('');
+  const [savingHoliday, setSavingHoliday] = useState(false);
 
   // Local editable drafts for Weekly Offs & Salary
   const [profileDrafts, setProfileDrafts] = useState<
@@ -269,12 +290,18 @@ export function AttendanceView({
     [selectedMonth]
   );
 
+  const selectedHoliday = useMemo(
+    () => holidays.find((h) => h.date === selectedDate) || null,
+    [holidays, selectedDate]
+  );
+
   const computeMonthlySummary = (userId: string) => {
     const recs = monthRecordsByUser.get(userId) || [];
     let presentDays = 0;
     let halfDays = 0;
     let leaveDays = 0;
     let weeklyOffDays = 0;
+    let holidayDays = 0;
     let absentDays = 0;
 
     for (const r of recs) {
@@ -282,14 +309,21 @@ export function AttendanceView({
       else if (r.status === 'Half Day') halfDays++;
       else if (r.status === 'Leave') leaveDays++;
       else if (r.status === 'Weekly Off') weeklyOffDays++;
+      else if (r.status === 'Holiday') holidayDays++;
       else if (r.status === 'Absent') absentDays++;
     }
 
-    const paidDays = presentDays + leaveDays + weeklyOffDays + halfDays * 0.5;
-    const markedDays = presentDays + halfDays + leaveDays + weeklyOffDays + absentDays;
+    const paidDays =
+      presentDays + leaveDays + weeklyOffDays + holidayDays + halfDays * 0.5;
+    const markedDays =
+      presentDays + halfDays + leaveDays + weeklyOffDays + holidayDays + absentDays;
     const attendancePct =
       markedDays > 0
-        ? Math.round(((presentDays + halfDays * 0.5) / Math.max(1, markedDays - weeklyOffDays)) * 100)
+        ? Math.round(
+            ((presentDays + halfDays * 0.5) /
+              Math.max(1, markedDays - weeklyOffDays - holidayDays)) *
+              100
+          )
         : 0;
 
     return {
@@ -297,12 +331,31 @@ export function AttendanceView({
       halfDays,
       leaveDays,
       weeklyOffDays,
+      holidayDays,
       absentDays,
       paidDays,
       markedDays,
       attendancePct: Math.min(100, Math.max(0, attendancePct)),
       records: recs,
     };
+  };
+
+  const handleAutoMarkHoliday = async () => {
+    if ((!canCreate && !canEdit) || !selectedHoliday) return;
+    setAutoMarking(true);
+    try {
+      for (const staff of activeStaffs) {
+        const existing = dayRecordByUserId.get(staff.id);
+        if (!existing) {
+          await onSaveAttendance(staff, selectedDate, {
+            status: 'Holiday',
+            notes: `Holiday: ${selectedHoliday.name}`,
+          });
+        }
+      }
+    } finally {
+      setAutoMarking(false);
+    }
   };
 
   const getWeeklyOffsForUser = (userId: string): WeekdayName[] => {
@@ -367,6 +420,7 @@ export function AttendanceView({
             halfDays: summary.halfDays,
             leaveDays: summary.leaveDays,
             weeklyOffDays: summary.weeklyOffDays,
+            holidayDays: summary.holidayDays,
             absentDays: summary.absentDays,
             paidDays: summary.paidDays,
             monthlySalaryInr,
@@ -508,7 +562,7 @@ export function AttendanceView({
             }`}
           >
             <Settings2 className="h-3.5 w-3.5" />
-            Weekly Offs &amp; Salary
+            Weekly Offs, Holidays &amp; Salary
           </button>
           <button
             type="button"
@@ -586,6 +640,12 @@ export function AttendanceView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {selectedHoliday && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-800">
+                  <Sparkles className="h-3.5 w-3.5 text-purple-600" />
+                  Holiday: {selectedHoliday.name}
+                </span>
+              )}
               <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
                 Present: {todayStats.present}
               </span>
@@ -598,6 +658,17 @@ export function AttendanceView({
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
                 Unmarked: {todayStats.unmarked}
               </span>
+              {(canCreate || canEdit) && selectedHoliday && (
+                <button
+                  type="button"
+                  disabled={autoMarking}
+                  onClick={handleAutoMarkHoliday}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3 py-2 text-xs font-semibold text-white hover:bg-purple-700 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Auto-Mark Holiday
+                </button>
+              )}
               {(canCreate || canEdit) && (
                 <button
                   type="button"
@@ -828,6 +899,7 @@ export function AttendanceView({
               <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">HD = Half Day</span>
               <span className="rounded bg-blue-100 px-2 py-0.5 text-blue-800">L = Paid Leave</span>
               <span className="rounded bg-indigo-100 px-2 py-0.5 text-indigo-800">WO = Weekly Off</span>
+              <span className="rounded bg-purple-100 px-2 py-0.5 text-purple-800">H = Holiday</span>
               <span className="rounded bg-rose-100 px-2 py-0.5 text-rose-800">A = Absent</span>
             </div>
           </div>
@@ -842,6 +914,7 @@ export function AttendanceView({
                   <th className="px-3 py-3 text-center">Half Day</th>
                   <th className="px-3 py-3 text-center">Leave</th>
                   <th className="px-3 py-3 text-center">Weekly Offs</th>
+                  <th className="px-3 py-3 text-center">Holiday</th>
                   <th className="px-3 py-3 text-center">Absent</th>
                   <th className="px-3 py-3 text-center">Paid Days</th>
                   <th className="px-3 py-3 text-center">Attendance %</th>
@@ -877,6 +950,9 @@ export function AttendanceView({
                         <td className="px-3 py-3 text-center font-semibold text-indigo-700">
                           {sum.weeklyOffDays}
                         </td>
+                        <td className="px-3 py-3 text-center font-semibold text-purple-700">
+                          {sum.holidayDays}
+                        </td>
                         <td className="px-3 py-3 text-center font-bold text-rose-700">
                           {sum.absentDays}
                         </td>
@@ -905,7 +981,7 @@ export function AttendanceView({
 
                       {isExpanded && (
                         <tr key={`${staff.id}_cal`} className="bg-slate-50/70">
-                          <td colSpan={10} className="px-4 py-3">
+                          <td colSpan={11} className="px-4 py-3">
                             <div className="flex flex-wrap gap-1.5">
                               {Array.from(
                                 { length: daysInSelectedMonth },
@@ -948,9 +1024,95 @@ export function AttendanceView({
         </div>
       )}
 
-      {/* SUB-TAB 3: WEEKLY OFFS & SALARY SETUP */}
+      {/* SUB-TAB 3: WEEKLY OFFS, HOLIDAYS & SALARY SETUP */}
       {activeStaffs.length > 0 && subTab === 'weekly_offs' && (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="space-y-4">
+          {/* Company Holidays (2027) */}
+          <div className="rounded-2xl border border-purple-200 bg-white p-4 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-purple-600" />
+                  Company Holidays ({holidays.length})
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Paid company holidays for staffs. Auto-seeded with 2027 Holidays and editable anytime.
+                </p>
+              </div>
+              {(canCreate || canEdit) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    value={newHolidayDate}
+                    onChange={(e) => setNewHolidayDate(e.target.value)}
+                    className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs font-medium text-slate-800"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Holiday name (e.g. Pongal)"
+                    value={newHolidayName}
+                    onChange={(e) => setNewHolidayName(e.target.value)}
+                    className="h-8 min-w-[180px] rounded-lg border border-slate-200 px-2.5 text-xs text-slate-800"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingHoliday || !newHolidayDate || !newHolidayName.trim() || !onSaveHoliday}
+                    onClick={async () => {
+                      if (!newHolidayDate || !newHolidayName.trim() || !onSaveHoliday) return;
+                      setSavingHoliday(true);
+                      try {
+                        await onSaveHoliday(newHolidayDate, newHolidayName.trim());
+                        setNewHolidayDate('');
+                        setNewHolidayName('');
+                      } finally {
+                        setSavingHoliday(false);
+                      }
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-purple-600 px-3 text-xs font-semibold text-white hover:bg-purple-700 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {savingHoliday ? 'Adding...' : 'Add Holiday'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {holidays.length === 0 ? (
+              <p className="text-xs text-slate-500">No holidays configured yet.</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {[...holidays]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((h) => (
+                    <div
+                      key={h.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-purple-100 bg-purple-50/50 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-slate-900">
+                          {h.name}
+                        </div>
+                        <div className="text-[11px] font-medium text-purple-700">
+                          {h.date} · {getWeekdayName(h.date)}
+                        </div>
+                      </div>
+                      {canDelete && onDeleteHoliday && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteHoliday(h.id)}
+                          title="Remove holiday"
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {activeStaffs.map((staff) => {
             const existing = profileByUserId.get(staff.id);
             const draft = profileDrafts[staff.id] || {
@@ -1148,6 +1310,7 @@ export function AttendanceView({
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -1226,6 +1389,7 @@ export function AttendanceView({
                       halfDays: pr?.halfDays ?? summary.halfDays,
                       leaveDays: pr?.leaveDays ?? summary.leaveDays,
                       weeklyOffDays: pr?.weeklyOffDays ?? summary.weeklyOffDays,
+                      holidayDays: pr?.holidayDays ?? summary.holidayDays,
                       absentDays: pr?.absentDays ?? summary.absentDays,
                       paidDays: pr?.paidDays ?? summary.paidDays,
                       monthlySalaryInr: pr?.monthlySalaryInr ?? baseSalary,

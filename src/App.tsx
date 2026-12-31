@@ -44,6 +44,8 @@ import {
 import {
   AttendanceRecord,
   AttendanceStatus,
+  CompanyHoliday,
+  DEFAULT_2027_HOLIDAYS,
   DEFAULT_PIPELINE_STAGES,
   DEFAULT_ROLES,
   FULL_ADMIN_PERMISSIONS,
@@ -141,6 +143,7 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
   const [miscExpenses, setMiscExpenses] = useState<MiscExpense[]>([]);
+  const [holidays, setHolidays] = useState<CompanyHoliday[]>([]);
   const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
   const [workspaceOwnerId, setWorkspaceOwnerId] = useState<string | null>(null);
   const [memberAccess, setMemberAccess] = useState<{
@@ -154,6 +157,7 @@ export default function App() {
   const [accessDisabled, setAccessDisabled] = useState(false);
   const [seededUserId, setSeededUserId] = useState<string | null>(null);
   const [seededRolesUserId, setSeededRolesUserId] = useState<string | null>(null);
+  const [seededHolidaysUserId, setSeededHolidaysUserId] = useState<string | null>(null);
 
   // Modals
   const [leadModalOpen, setLeadModalOpen] = useState(false);
@@ -199,6 +203,7 @@ export default function App() {
     let unsubAttendance: (() => void) | null = null;
     let unsubPayroll: (() => void) | null = null;
     let unsubExpenses: (() => void) | null = null;
+    let unsubHolidays: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
       unsubStages?.();
@@ -215,6 +220,7 @@ export default function App() {
       unsubAttendance?.();
       unsubPayroll?.();
       unsubExpenses?.();
+      unsubHolidays?.();
       unsubStages = null;
       unsubLeads = null;
       unsubSurveys = null;
@@ -229,6 +235,7 @@ export default function App() {
       unsubAttendance = null;
       unsubPayroll = null;
       unsubExpenses = null;
+      unsubHolidays = null;
 
       setUser(currentUser);
 
@@ -250,9 +257,11 @@ export default function App() {
         setAttendanceRecords([]);
         setPayrollRecords([]);
         setMiscExpenses([]);
+        setHolidays([]);
         setPreviewRoleId(null);
         setSeededUserId(null);
         setSeededRolesUserId(null);
+        setSeededHolidaysUserId(null);
         setAuthReady(true);
         return;
       }
@@ -686,6 +695,43 @@ export default function App() {
       } else {
         setMiscExpenses([]);
       }
+
+      unsubHolidays = onSnapshot(
+        query(collection(db, 'company_holidays'), where('ownerId', '==', targetOwnerId)),
+        async (snap) => {
+          if (
+            snap.empty &&
+            targetOwnerId === currentUser.uid &&
+            seededHolidaysUserId !== targetOwnerId
+          ) {
+            setSeededHolidaysUserId(targetOwnerId);
+            const batch = writeBatch(db);
+            const now = new Date().toISOString();
+            DEFAULT_2027_HOLIDAYS.forEach((h) => {
+              const ref = doc(db, 'company_holidays', `${targetOwnerId}_${h.date}`);
+              batch.set(ref, {
+                ownerId: targetOwnerId,
+                date: h.date,
+                name: h.name,
+                createdAt: now,
+                updatedAt: now,
+              });
+            });
+            await batch.commit().catch(() => {});
+            return;
+          }
+          const loaded = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<CompanyHoliday, 'id'>),
+          }));
+          loaded.sort((a, b) => a.date.localeCompare(b.date));
+          setHolidays(loaded);
+        },
+        (err) => {
+          setAuthError(`[holidays-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'company_holidays');
+        }
+      );
     });
 
     return () => {
@@ -704,8 +750,9 @@ export default function App() {
       unsubAttendance?.();
       unsubPayroll?.();
       unsubExpenses?.();
+      unsubHolidays?.();
     };
-  }, [seededUserId, seededRolesUserId]);
+  }, [seededUserId, seededRolesUserId, seededHolidaysUserId]);
 
   const ensureSignedIn = async (): Promise<User | null> => {
     if (auth.currentUser) return auth.currentUser;
@@ -3128,11 +3175,30 @@ export default function App() {
             staffProfiles={staffProfiles}
             attendanceRecords={attendanceRecords}
             payrollRecords={payrollRecords}
+            holidays={holidays}
             canCreate={effectivePermissions.attendance.create}
             canEdit={effectivePermissions.attendance.edit}
+            canDelete={effectivePermissions.attendance.delete}
             onSaveStaffProfile={handleSaveStaffProfile}
             onSaveAttendance={handleSaveAttendance}
             onSavePayroll={handleSavePayroll}
+            onSaveHoliday={async (date, name) => {
+              const activeUser = await ensureSignedIn();
+              if (!activeUser) return;
+              const ownerId = workspaceOwnerId || activeUser.uid;
+              const now = new Date().toISOString();
+              await setDoc(doc(db, 'company_holidays', `${ownerId}_${date}`), {
+                ownerId,
+                date: date.slice(0, 10),
+                name: name.trim().slice(0, 120),
+                createdAt: now,
+                updatedAt: now,
+              });
+            }}
+            onDeleteHoliday={async (id) => {
+              if (!auth.currentUser) return;
+              await deleteDoc(doc(db, 'company_holidays', id));
+            }}
             onSaveShiftHours={async (staff, shiftStart, shiftEnd) => {
               await handleSaveTeamUser(
                 {

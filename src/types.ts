@@ -992,7 +992,8 @@ export type AttendanceStatus =
   | 'Half Day'
   | 'Absent'
   | 'Leave'
-  | 'Weekly Off';
+  | 'Weekly Off'
+  | 'Holiday';
 
 export interface StaffProfile {
   id: string;
@@ -1053,6 +1054,7 @@ export interface PayrollRecord {
   halfDays: number;
   leaveDays: number;
   weeklyOffDays: number;
+  holidayDays?: number;
   absentDays: number;
   paidDays: number;
   monthlySalaryInr: number;
@@ -1067,6 +1069,30 @@ export interface PayrollRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface CompanyHoliday {
+  id: string;
+  ownerId: string;
+  date: string; // YYYY-MM-DD
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const DEFAULT_2027_HOLIDAYS: Array<{ date: string; name: string }> = [
+  { date: '2027-01-01', name: "New Year's Day" },
+  { date: '2027-01-15', name: 'Pongal' },
+  { date: '2027-01-26', name: 'Republic Day' },
+  { date: '2027-03-10', name: 'Ramzan' },
+  { date: '2027-04-14', name: "Tamil New Year's Day" },
+  { date: '2027-05-01', name: 'May Day' },
+  { date: '2027-08-15', name: 'Independence Day' },
+  { date: '2027-09-04', name: 'Vinayakar Chathurthi' },
+  { date: '2027-10-02', name: 'Gandhi Jayanthi' },
+  { date: '2027-10-08', name: 'Ayutha Pooja' },
+  { date: '2027-10-28', name: 'Deepavali' },
+  { date: '2027-12-25', name: 'Christmas' },
+];
 
 export type ExpenseCategory =
   | 'Civil Work'
