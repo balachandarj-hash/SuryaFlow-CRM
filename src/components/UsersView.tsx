@@ -59,6 +59,7 @@ function emptyPermissions(): RolePermissions {
     receipts: mk(),
     invoices: mk(),
     purchases: mk(),
+    expenses: mk(),
     attendance: mk(),
     users: mk(),
   };

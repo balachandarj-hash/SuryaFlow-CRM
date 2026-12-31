@@ -711,6 +711,7 @@ export type AppModuleKey =
   | 'receipts'
   | 'invoices'
   | 'purchases'
+  | 'expenses'
   | 'attendance'
   | 'users';
 
@@ -721,6 +722,7 @@ export const ALL_MODULE_KEYS: AppModuleKey[] = [
   'receipts',
   'invoices',
   'purchases',
+  'expenses',
   'attendance',
   'users',
 ];
@@ -732,6 +734,7 @@ export const MODULE_LABELS: Record<AppModuleKey, string> = {
   receipts: 'Payment Receipts',
   invoices: 'Tax Invoices',
   purchases: 'Purchases & Vendors',
+  expenses: 'Misc. Expenses (No GST)',
   attendance: 'Attendance & Payroll',
   users: 'Staff Management',
 };
@@ -794,6 +797,7 @@ export const FULL_ADMIN_PERMISSIONS: RolePermissions = {
   receipts: fullPerm(),
   invoices: fullPerm(),
   purchases: fullPerm(),
+  expenses: fullPerm(),
   attendance: fullPerm(),
   users: fullPerm(),
 };
@@ -821,6 +825,7 @@ export const DEFAULT_ROLES: {
       receipts: hiddenPerm(),
       invoices: hiddenPerm(),
       purchases: hiddenPerm(),
+      expenses: hiddenPerm(),
       attendance: { visible: true, read: true, create: false, edit: false, delete: false },
       users: hiddenPerm(),
     },
@@ -836,6 +841,7 @@ export const DEFAULT_ROLES: {
       receipts: { visible: true, read: true, create: true, edit: false, delete: false },
       invoices: hiddenPerm(),
       purchases: hiddenPerm(),
+      expenses: { visible: true, read: true, create: true, edit: false, delete: false },
       attendance: { visible: true, read: true, create: false, edit: false, delete: false },
       users: hiddenPerm(),
     },
@@ -851,6 +857,7 @@ export const DEFAULT_ROLES: {
       receipts: hiddenPerm(),
       invoices: hiddenPerm(),
       purchases: { visible: true, read: true, create: true, edit: true, delete: false },
+      expenses: { visible: true, read: true, create: true, edit: true, delete: false },
       attendance: { visible: true, read: true, create: false, edit: false, delete: false },
       users: hiddenPerm(),
     },
@@ -866,6 +873,7 @@ export const DEFAULT_ROLES: {
       receipts: hiddenPerm(),
       invoices: hiddenPerm(),
       purchases: hiddenPerm(),
+      expenses: { visible: true, read: true, create: true, edit: false, delete: false },
       attendance: { visible: true, read: true, create: false, edit: false, delete: false },
       users: hiddenPerm(),
     },
@@ -1036,6 +1044,45 @@ export interface PayrollRecord {
   status: PayrollStatus;
   paymentMode?: 'Bank Transfer' | 'UPI' | 'Cash' | 'Cheque';
   paidDate?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ExpenseCategory =
+  | 'Civil Work'
+  | 'Travel Expenses'
+  | 'Conveyance'
+  | 'Site Labour'
+  | 'Food & Refreshments'
+  | 'Tools & Consumables'
+  | 'Courier & Freight'
+  | 'Other Miscellaneous';
+
+export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'Civil Work',
+  'Travel Expenses',
+  'Conveyance',
+  'Site Labour',
+  'Food & Refreshments',
+  'Tools & Consumables',
+  'Courier & Freight',
+  'Other Miscellaneous',
+];
+
+export interface MiscExpense {
+  id: string;
+  ownerId: string;
+  expenseNumber: string;
+  expenseDate: string; // YYYY-MM-DD
+  category: ExpenseCategory;
+  description: string;
+  amountInr: number; // Non-GST (0% GST)
+  paymentMode: 'Cash' | 'UPI' | 'Bank Transfer' | 'Card';
+  paidBy?: string;
+  leadId?: string;
+  customerName?: string;
+  referenceNumber?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;

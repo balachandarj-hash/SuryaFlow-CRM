@@ -32,6 +32,7 @@ import {
   Briefcase,
   Wallet,
   CalendarCheck,
+  IndianRupee,
 } from 'lucide-react';
 import {
   OperationType,
@@ -48,6 +49,7 @@ import {
   FULL_ADMIN_PERMISSIONS,
   Invoice,
   MaterialPurchase,
+  MiscExpense,
   PaymentReceipt,
   PayrollRecord,
   PipelineStage,
@@ -79,6 +81,7 @@ import { PurchaseModal } from './components/PurchaseModal';
 import { VendorModal } from './components/VendorModal';
 import { UsersView } from './components/UsersView';
 import { AttendanceView } from './components/AttendanceView';
+import { ExpensesView } from './components/ExpensesView';
 import { SignInScreen } from './components/SignInScreen';
 import { DashboardView } from './components/DashboardView';
 import { ParsedPurchasePdf } from './lib/pdfPurchaseParser';
@@ -91,6 +94,7 @@ type ActiveModule =
   | 'receipts'
   | 'invoices'
   | 'purchases'
+  | 'expenses'
   | 'attendance'
   | 'users';
 
@@ -135,6 +139,7 @@ export default function App() {
   const [staffProfiles, setStaffProfiles] = useState<StaffProfile[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
+  const [miscExpenses, setMiscExpenses] = useState<MiscExpense[]>([]);
   const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
   const [workspaceOwnerId, setWorkspaceOwnerId] = useState<string | null>(null);
   const [memberAccess, setMemberAccess] = useState<{
@@ -191,6 +196,7 @@ export default function App() {
     let unsubStaffProfiles: (() => void) | null = null;
     let unsubAttendance: (() => void) | null = null;
     let unsubPayroll: (() => void) | null = null;
+    let unsubExpenses: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
       unsubStages?.();
@@ -206,6 +212,7 @@ export default function App() {
       unsubStaffProfiles?.();
       unsubAttendance?.();
       unsubPayroll?.();
+      unsubExpenses?.();
       unsubStages = null;
       unsubLeads = null;
       unsubSurveys = null;
@@ -219,6 +226,7 @@ export default function App() {
       unsubStaffProfiles = null;
       unsubAttendance = null;
       unsubPayroll = null;
+      unsubExpenses = null;
 
       setUser(currentUser);
 
@@ -239,6 +247,7 @@ export default function App() {
         setStaffProfiles([]);
         setAttendanceRecords([]);
         setPayrollRecords([]);
+        setMiscExpenses([]);
         setPreviewRoleId(null);
         setSeededUserId(null);
         setSeededRolesUserId(null);
@@ -639,6 +648,42 @@ export default function App() {
           handleFirestoreError(err, OperationType.LIST, 'payroll_records');
         }
       );
+
+      let canReadExpenses = !resolvedMember;
+      if (resolvedMember?.roleId) {
+        try {
+          const roleSnap = await getDoc(doc(db, 'roles', resolvedMember.roleId));
+          if (roleSnap.exists()) {
+            const rolePerms = (roleSnap.data() as { permissions?: RolePermissions })
+              .permissions;
+            canReadExpenses = Boolean(
+              rolePerms?.expenses?.read ?? rolePerms?.purchases?.read
+            );
+          }
+        } catch {
+          canReadExpenses = false;
+        }
+      }
+
+      if (canReadExpenses) {
+        unsubExpenses = onSnapshot(
+          query(collection(db, 'misc_expenses'), where('ownerId', '==', targetOwnerId)),
+          (snap) => {
+            const loaded = snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<MiscExpense, 'id'>),
+            }));
+            loaded.sort((a, b) => b.expenseDate.localeCompare(a.expenseDate));
+            setMiscExpenses(loaded);
+          },
+          (err) => {
+            setAuthError(`[expenses-list] ${err.message}`);
+            handleFirestoreError(err, OperationType.LIST, 'misc_expenses');
+          }
+        );
+      } else {
+        setMiscExpenses([]);
+      }
     });
 
     return () => {
@@ -656,6 +701,7 @@ export default function App() {
       unsubStaffProfiles?.();
       unsubAttendance?.();
       unsubPayroll?.();
+      unsubExpenses?.();
     };
   }, [seededUserId, seededRolesUserId]);
 
@@ -2033,6 +2079,56 @@ export default function App() {
     }
   };
 
+  const handleSaveExpense = async (
+    data: Omit<MiscExpense, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in to save expenses.');
+    const ownerId = workspaceOwnerId || activeUser.uid;
+    const now = new Date().toISOString();
+    const existing = existingId
+      ? miscExpenses.find((e) => e.id === existingId)
+      : undefined;
+    const payload: Record<string, unknown> = {
+      ownerId,
+      expenseNumber: data.expenseNumber.slice(0, 40),
+      expenseDate: data.expenseDate.slice(0, 10),
+      category: data.category,
+      description: data.description.slice(0, 500),
+      amountInr: Math.max(0, Number(data.amountInr) || 0),
+      paymentMode: data.paymentMode,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+    if (data.paidBy?.trim()) payload.paidBy = data.paidBy.trim().slice(0, 120);
+    if (data.leadId?.trim()) payload.leadId = data.leadId.trim().slice(0, 128);
+    if (data.customerName?.trim()) payload.customerName = data.customerName.trim().slice(0, 120);
+    if (data.referenceNumber?.trim()) payload.referenceNumber = data.referenceNumber.trim().slice(0, 80);
+    if (data.notes?.trim()) payload.notes = data.notes.trim().slice(0, 1000);
+    try {
+      if (existingId) {
+        await updateDoc(doc(db, 'misc_expenses', existingId), payload);
+      } else {
+        await addDoc(collection(db, 'misc_expenses'), payload);
+      }
+    } catch (err) {
+      setAuthError(`[expense-save] ${err instanceof Error ? err.message : String(err)}`);
+      handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, existingId ? `misc_expenses/${existingId}` : 'misc_expenses');
+      throw err;
+    }
+  };
+
+  const handleDeleteExpense = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'misc_expenses', id));
+    } catch (err) {
+      setAuthError(`[expense-delete] ${err instanceof Error ? err.message : String(err)}`);
+      handleFirestoreError(err, OperationType.DELETE, `misc_expenses/${id}`);
+    }
+  };
+
   const memberRole = memberAccess
     ? roles.find((r) => r.id === memberAccess.roleId) || null
     : null;
@@ -2045,6 +2141,7 @@ export default function App() {
 
   const effectivePermissions: RolePermissions = {
     ...rawPermissions,
+    expenses: rawPermissions.expenses || rawPermissions.purchases,
     attendance: rawPermissions.attendance || {
       visible: true,
       read: true,
@@ -2067,6 +2164,7 @@ export default function App() {
         'receipts',
         'invoices',
         'purchases',
+        'expenses',
         'attendance',
         'users',
       ];
@@ -2106,6 +2204,7 @@ export default function App() {
     receipts: 'Receipts',
     invoices: 'Invoices',
     purchases: 'Purchases',
+    expenses: 'Misc. Expenses',
     attendance: 'Attendance & Payroll',
     users: 'Staffs & Roles',
   };
@@ -2117,7 +2216,8 @@ export default function App() {
   const isAccountsActive =
     activeModule === 'receipts' ||
     activeModule === 'invoices' ||
-    activeModule === 'purchases';
+    activeModule === 'purchases' ||
+    activeModule === 'expenses';
 
   const hasSalesVisible =
     effectivePermissions.pipeline.visible ||
@@ -2126,7 +2226,8 @@ export default function App() {
   const hasAccountsVisible =
     effectivePermissions.receipts.visible ||
     effectivePermissions.invoices.visible ||
-    effectivePermissions.purchases.visible;
+    effectivePermissions.purchases.visible ||
+    effectivePermissions.expenses.visible;
 
   if (!authReady) {
     return (
@@ -2315,7 +2416,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveModule('purchases')}
-                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
                     activeModule === 'purchases'
                       ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-slate-600'
@@ -2323,6 +2424,20 @@ export default function App() {
                 >
                   <ShoppingCart className="h-3.5 w-3.5" />
                   Purchase ({purchases.length})
+                </button>
+              )}
+              {effectivePermissions.expenses.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('expenses')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                    activeModule === 'expenses'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <IndianRupee className="h-3.5 w-3.5" />
+                  Expenses ({miscExpenses.length})
                 </button>
               )}
             </div>
@@ -2564,6 +2679,28 @@ export default function App() {
                             </span>
                             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
                               {purchases.length}
+                            </span>
+                          </button>
+                        )}
+                        {effectivePermissions.expenses.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('expenses');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'expenses'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <IndianRupee className="h-4 w-4" />
+                              Misc. Expenses
+                            </span>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                              {miscExpenses.length}
                             </span>
                           </button>
                         )}
@@ -2863,6 +3000,19 @@ export default function App() {
               setPurchaseModalOpen(true);
             }}
             onManageVendors={() => setVendorModalOpen(true)}
+          />
+        )}
+
+        {activeModule === 'expenses' && effectivePermissions.expenses.visible && (
+          <ExpensesView
+            expenses={miscExpenses}
+            leads={leads}
+            staffs={teamUsers}
+            canCreate={effectivePermissions.expenses.create}
+            canEdit={effectivePermissions.expenses.edit}
+            canDelete={effectivePermissions.expenses.delete}
+            onSaveExpense={handleSaveExpense}
+            onDeleteExpense={handleDeleteExpense}
           />
         )}
 

@@ -474,7 +474,7 @@ service cloud.firestore {
           'pipeline', 'calendar', 'quotations', 'receipts', 'invoices', 'purchases', 'users'
         ])
         && data.permissions.keys().hasOnly([
-          'pipeline', 'calendar', 'quotations', 'receipts', 'invoices', 'purchases', 'users', 'attendance'
+          'pipeline', 'calendar', 'quotations', 'receipts', 'invoices', 'purchases', 'users', 'attendance', 'expenses'
         ])
         && isValidModulePerm(data.permissions.pipeline)
         && isValidModulePerm(data.permissions.calendar)
@@ -484,6 +484,7 @@ service cloud.firestore {
         && isValidModulePerm(data.permissions.purchases)
         && isValidModulePerm(data.permissions.users)
         && (!('attendance' in data.permissions) || isValidModulePerm(data.permissions.attendance))
+        && (!('expenses' in data.permissions) || isValidModulePerm(data.permissions.expenses))
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
         && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
         && (!('description' in data) || isStr(data.description, 300))
@@ -706,6 +707,60 @@ service cloud.firestore {
       allow update: if isAttendancePerm(resource.data.ownerId, 'edit')
         && isValidPayrollRecord(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'userId', 'month', 'createdAt']);
+    }
+
+    function isExpensePerm(ownerId, action) {
+      return isAuthenticated() && (
+        request.auth.uid == ownerId
+        || (
+          isActiveMemberOf(ownerId)
+          && memberAccessDoc().data.roleId is string
+          && exists(/databases/$(database)/documents/roles/$(memberAccessDoc().data.roleId))
+          && memberRoleDoc(memberAccessDoc().data.roleId).data.ownerId == ownerId
+          && memberRoleDoc(memberAccessDoc().data.roleId).data.permissions.get('expenses', memberRoleDoc(memberAccessDoc().data.roleId).data.permissions.purchases)[action] == true
+        )
+      );
+    }
+
+    function isValidMiscExpense(data) {
+      return data.keys().hasAll([
+          'ownerId', 'expenseNumber', 'expenseDate', 'category',
+          'description', 'amountInr', 'paymentMode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'expenseNumber', 'expenseDate', 'category',
+          'description', 'amountInr', 'paymentMode', 'paidBy',
+          'leadId', 'customerName', 'referenceNumber', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.expenseNumber is string && data.expenseNumber.size() > 0 && data.expenseNumber.size() <= 40
+        && data.expenseDate is string && data.expenseDate.size() == 10
+        && data.category in [
+          'Civil Work', 'Travel Expenses', 'Conveyance', 'Site Labour',
+          'Food & Refreshments', 'Tools & Consumables', 'Courier & Freight',
+          'Other Miscellaneous'
+        ]
+        && data.description is string && data.description.size() > 0 && data.description.size() <= 500
+        && isNonNegNum(data.amountInr) && data.amountInr <= 10000000
+        && data.paymentMode in ['Cash', 'UPI', 'Bank Transfer', 'Card']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('paidBy' in data) || isStr(data.paidBy, 120))
+        && (!('leadId' in data) || isStr(data.leadId, 128))
+        && (!('customerName' in data) || isStr(data.customerName, 120))
+        && (!('referenceNumber' in data) || isStr(data.referenceNumber, 80))
+        && (!('notes' in data) || isStr(data.notes, 1000));
+    }
+
+    match /misc_expenses/{expenseId} {
+      allow get, list: if isExpensePerm(resource.data.ownerId, 'read');
+      allow delete: if isExpensePerm(resource.data.ownerId, 'delete');
+      allow create: if isExpensePerm(request.resource.data.ownerId, 'create')
+        && isValidMiscExpense(request.resource.data);
+      allow update: if isExpensePerm(resource.data.ownerId, 'edit')
+        && isValidMiscExpense(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
   }
 }
