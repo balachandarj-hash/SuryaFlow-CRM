@@ -1168,3 +1168,56 @@ export interface MiscExpense {
   createdAt: string;
   updatedAt: string;
 }
+
+export type CrmLeadFieldKey =
+  | 'contactName'
+  | 'contactPhone'
+  | 'email'
+  | 'address'
+  | 'city'
+  | 'state'
+  | 'pincode'
+  | 'avgMonthlyBillInr'
+  | 'proposedCapacityKw'
+  | 'notes'
+  | 'ignore';
+
+export const CRM_LEAD_FIELD_OPTIONS: { key: CrmLeadFieldKey; label: string }[] = [
+  { key: 'contactName', label: 'Contact Name (Required)' },
+  { key: 'contactPhone', label: 'Phone Number (Required)' },
+  { key: 'email', label: 'Email' },
+  { key: 'address', label: 'Street Address' },
+  { key: 'city', label: 'City' },
+  { key: 'state', label: 'State' },
+  { key: 'pincode', label: 'Pincode' },
+  { key: 'avgMonthlyBillInr', label: 'Monthly EB Bill (₹)' },
+  { key: 'proposedCapacityKw', label: 'Proposed Capacity (kW)' },
+  { key: 'notes', label: 'Append to Notes' },
+  { key: 'ignore', label: '— Ignore Field —' },
+];
+
+export interface MetaFieldMappingItem {
+  metaFieldKey: string;
+  metaFieldLabel: string;
+  crmField: CrmLeadFieldKey;
+}
+
+export interface MetaIntegration {
+  id: string;
+  ownerId: string;
+  pageId: string;
+  pageName: string;
+  formId: string;
+  formName: string;
+  accessToken?: string;
+  verifyToken: string;
+  defaultStageId: string;
+  defaultPriority: LeadPriority;
+  autoSyncEnabled: boolean;
+  fieldMappings: MetaFieldMappingItem[];
+  lastSyncedAt?: string;
+  syncedLeadIds?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+

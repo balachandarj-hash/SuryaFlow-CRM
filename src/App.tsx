@@ -33,6 +33,7 @@ import {
   Wallet,
   CalendarCheck,
   IndianRupee,
+  Link2,
 } from 'lucide-react';
 import {
   OperationType,
@@ -54,6 +55,7 @@ import {
   LEAVE_AUTO_APPROVE_DAYS,
   LeaveRequest,
   MaterialPurchase,
+  MetaIntegration,
   MiscExpense,
   PaymentReceipt,
   PayrollRecord,
@@ -90,6 +92,11 @@ import { UsersView } from './components/UsersView';
 import { AttendanceView } from './components/AttendanceView';
 import { PayslipsView } from './components/PayslipsView';
 import { ExpensesView } from './components/ExpensesView';
+import {
+  MetaLeadsView,
+  MetaRawLead,
+  mapMetaRawLeadToSolarLead,
+} from './components/MetaLeadsView';
 import { SignInScreen } from './components/SignInScreen';
 import { DashboardView } from './components/DashboardView';
 import { ParsedPurchasePdf } from './lib/pdfPurchaseParser';
@@ -99,6 +106,7 @@ type ActiveModule =
   | 'pipeline'
   | 'calendar'
   | 'quotations'
+  | 'meta_leads'
   | 'receipts'
   | 'invoices'
   | 'purchases'
@@ -151,6 +159,7 @@ export default function App() {
   const [miscExpenses, setMiscExpenses] = useState<MiscExpense[]>([]);
   const [holidays, setHolidays] = useState<CompanyHoliday[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [metaIntegrations, setMetaIntegrations] = useState<MetaIntegration[]>([]);
   const autoApprovedLeaveIdsRef = useRef<Set<string>>(new Set());
   const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
   const [workspaceOwnerId, setWorkspaceOwnerId] = useState<string | null>(null);
@@ -214,6 +223,7 @@ export default function App() {
     let unsubHolidays: (() => void) | null = null;
     let unsubLeaveRequests: (() => void) | null = null;
     let unsubWorkspaceAccess: (() => void) | null = null;
+    let unsubMetaIntegrations: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
       unsubStages?.();
@@ -233,6 +243,7 @@ export default function App() {
       unsubHolidays?.();
       unsubLeaveRequests?.();
       unsubWorkspaceAccess?.();
+      unsubMetaIntegrations?.();
       unsubStages = null;
       unsubLeads = null;
       unsubSurveys = null;
@@ -250,6 +261,7 @@ export default function App() {
       unsubHolidays = null;
       unsubLeaveRequests = null;
       unsubWorkspaceAccess = null;
+      unsubMetaIntegrations = null;
 
       setUser(currentUser);
 
@@ -273,6 +285,7 @@ export default function App() {
         setMiscExpenses([]);
         setHolidays([]);
         setLeaveRequests([]);
+        setMetaIntegrations([]);
         setPreviewRoleId(null);
         setSeededUserId(null);
         setSeededRolesUserId(null);
@@ -795,6 +808,29 @@ export default function App() {
           handleFirestoreError(err, OperationType.LIST, 'leave_requests');
         }
       );
+
+      if (!isNonAdminMember) {
+        unsubMetaIntegrations = onSnapshot(
+          query(
+            collection(db, 'meta_integrations'),
+            where('ownerId', '==', targetOwnerId)
+          ),
+          (snap) => {
+            const loaded = snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<MetaIntegration, 'id'>),
+            }));
+            loaded.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+            setMetaIntegrations(loaded);
+          },
+          (err) => {
+            setAuthError(`[meta-integrations-list] ${err.message}`);
+            handleFirestoreError(err, OperationType.LIST, 'meta_integrations');
+          }
+        );
+      } else {
+        setMetaIntegrations([]);
+      }
     });
 
     return () => {
@@ -816,6 +852,7 @@ export default function App() {
       unsubHolidays?.();
       unsubLeaveRequests?.();
       unsubWorkspaceAccess?.();
+      unsubMetaIntegrations?.();
     };
   }, [seededUserId, seededRolesUserId, seededHolidaysUserId]);
 
@@ -2685,6 +2722,147 @@ export default function App() {
     }
   };
 
+  const handleSaveMetaIntegration = async (
+    data: Omit<MetaIntegration, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in to save Meta Lead Ads settings.');
+    const ownerId = workspaceOwnerId || activeUser.uid;
+    const now = new Date().toISOString();
+    const docId = existingId || `${ownerId}_${data.formId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const existing = metaIntegrations.find((m) => m.id === docId || m.id === existingId);
+    const payload: Record<string, unknown> = {
+      ownerId,
+      pageId: data.pageId.slice(0, 128),
+      pageName: data.pageName.slice(0, 160),
+      formId: data.formId.slice(0, 128),
+      formName: data.formName.slice(0, 200),
+      verifyToken: data.verifyToken.slice(0, 128),
+      defaultStageId: data.defaultStageId.slice(0, 128),
+      defaultPriority: data.defaultPriority,
+      autoSyncEnabled: Boolean(data.autoSyncEnabled),
+      fieldMappings: (data.fieldMappings || []).slice(0, 40),
+      syncedLeadIds: (data.syncedLeadIds || existing?.syncedLeadIds || []).slice(-500),
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+    if (data.accessToken?.trim()) {
+      payload.accessToken = data.accessToken.trim().slice(0, 512);
+    }
+    if (data.lastSyncedAt) {
+      payload.lastSyncedAt = data.lastSyncedAt;
+    }
+    await setDoc(doc(db, 'meta_integrations', docId), payload);
+  };
+
+  const handleDeleteMetaIntegration = async (id: string) => {
+    if (!auth.currentUser) return;
+    await deleteDoc(doc(db, 'meta_integrations', id));
+  };
+
+  const handleImportMetaLeads = async (
+    integration: MetaIntegration,
+    rawLeads: MetaRawLead[]
+  ): Promise<number> => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return 0;
+    const existingIds = new Set(integration.syncedLeadIds || []);
+    const newLeads = rawLeads.filter((r) => r?.id && !existingIds.has(r.id));
+    if (newLeads.length === 0) return 0;
+
+    let importedCount = 0;
+    const addedIds: string[] = [];
+    for (const raw of newLeads) {
+      const mapped = mapMetaRawLeadToSolarLead(raw, integration);
+      await handleSaveLead(mapped);
+      addedIds.push(raw.id);
+      importedCount++;
+    }
+
+    const now = new Date().toISOString();
+    const updatedSyncedIds = [...existingIds, ...addedIds].slice(-500);
+    await updateDoc(doc(db, 'meta_integrations', integration.id), {
+      syncedLeadIds: updatedSyncedIds,
+      lastSyncedAt: now,
+      updatedAt: now,
+    });
+    return importedCount;
+  };
+
+  // Register active Meta configs with backend & poll instant webhook/leads every 25s
+  useEffect(() => {
+    if (!isLeaveApprover || metaIntegrations.length === 0) return;
+
+    metaIntegrations.forEach((intg) => {
+      void fetch('/api/meta/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verifyToken: intg.verifyToken,
+          formId: intg.formId,
+          pageId: intg.pageId,
+          accessToken: intg.accessToken || undefined,
+        }),
+      }).catch(() => {});
+    });
+
+    const pollMeta = async () => {
+      try {
+        const whRes = await fetch('/api/meta/webhook/events');
+        if (whRes.ok) {
+          const whJson = await whRes.json();
+          const whLeads: MetaRawLead[] = whJson.leads || [];
+          if (whLeads.length > 0) {
+            const ackIds: string[] = [];
+            for (const intg of metaIntegrations) {
+              const matching = whLeads.filter(
+                (l) => !l.formId || l.formId === intg.formId
+              );
+              if (matching.length > 0) {
+                await handleImportMetaLeads(intg, matching);
+                ackIds.push(...matching.map((m) => m.id));
+              }
+            }
+            if (ackIds.length > 0) {
+              await fetch('/api/meta/webhook/ack', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: ackIds }),
+              }).catch(() => {});
+            }
+          }
+        }
+
+        for (const intg of metaIntegrations) {
+          if (!intg.autoSyncEnabled) continue;
+          const res = await fetch('/api/meta/leads', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              formId: intg.formId,
+              accessToken: intg.accessToken || undefined,
+              limit: 20,
+            }),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            const rawLeads: MetaRawLead[] = json.leads || [];
+            if (rawLeads.length > 0) {
+              await handleImportMetaLeads(intg, rawLeads);
+            }
+          }
+        }
+      } catch {
+        // Silent background poll retry on next interval
+      }
+    };
+
+    void pollMeta();
+    const timer = setInterval(pollMeta, 25000);
+    return () => clearInterval(timer);
+  }, [isLeaveApprover, metaIntegrations]);
+
   const memberRole = memberAccess
     ? roles.find((r) => r.id === memberAccess.roleId) || null
     : null;
@@ -2709,13 +2887,19 @@ export default function App() {
 
   useEffect(() => {
     if (activeModule !== 'dashboard') {
-      const permKey = activeModule === 'payslips' ? 'attendance' : activeModule;
+      const permKey =
+        activeModule === 'payslips'
+          ? 'attendance'
+          : activeModule === 'meta_leads'
+          ? 'pipeline'
+          : activeModule;
       if (!effectivePermissions[permKey]?.visible) {
         const order: ActiveModule[] = [
           'dashboard',
           'pipeline',
           'calendar',
           'quotations',
+          'meta_leads',
           'receipts',
           'invoices',
           'purchases',
@@ -2727,7 +2911,13 @@ export default function App() {
         const firstVisible = order.find(
           (m) =>
             m === 'dashboard' ||
-            effectivePermissions[m === 'payslips' ? 'attendance' : m]?.visible
+            effectivePermissions[
+              m === 'payslips'
+                ? 'attendance'
+                : m === 'meta_leads'
+                ? 'pipeline'
+                : m
+            ]?.visible
         );
         if (firstVisible) {
           setActiveModule(firstVisible);
@@ -2760,6 +2950,7 @@ export default function App() {
     pipeline: 'Leads',
     calendar: 'Site Survey',
     quotations: 'Quotations',
+    meta_leads: 'Meta Lead Ads',
     receipts: 'Receipts',
     invoices: 'Invoices',
     purchases: 'Purchases',
@@ -2772,7 +2963,8 @@ export default function App() {
   const isSalesActive =
     activeModule === 'pipeline' ||
     activeModule === 'calendar' ||
-    activeModule === 'quotations';
+    activeModule === 'quotations' ||
+    activeModule === 'meta_leads';
   const isAccountsActive =
     activeModule === 'receipts' ||
     activeModule === 'invoices' ||
@@ -2941,6 +3133,20 @@ export default function App() {
                 >
                   <FileText className="h-3.5 w-3.5" />
                   Quotes ({quotations.length})
+                </button>
+              )}
+              {isLeaveApprover && effectivePermissions.pipeline.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('meta_leads')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'meta_leads'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  Meta Ads
                 </button>
               )}
             </div>
@@ -3192,6 +3398,28 @@ export default function App() {
                             </span>
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
                               {quotations.length}
+                            </span>
+                          </button>
+                        )}
+                        {isLeaveApprover && effectivePermissions.pipeline.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('meta_leads');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'meta_leads'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Link2 className="h-4 w-4 text-blue-600" />
+                              Meta Lead Ads
+                            </span>
+                            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
+                              {metaIntegrations.length}
                             </span>
                           </button>
                         )}
@@ -3640,6 +3868,19 @@ export default function App() {
             }}
           />
         )}
+
+        {activeModule === 'meta_leads' &&
+          isLeaveApprover &&
+          effectivePermissions.pipeline.visible && (
+            <MetaLeadsView
+              integrations={metaIntegrations}
+              stages={displayedStages}
+              canEdit={effectivePermissions.pipeline.edit || isLeaveApprover}
+              onSaveIntegration={handleSaveMetaIntegration}
+              onDeleteIntegration={handleDeleteMetaIntegration}
+              onImportMetaLeads={handleImportMetaLeads}
+            />
+          )}
 
         {activeModule === 'receipts' && (
           <ReceiptsView
