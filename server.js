@@ -189,8 +189,26 @@ app.post('/api/meta/pages', async (req, res) => {
       );
       return res.json({ pages: json.data || [] });
     } catch (accountsErr) {
-      // If the user pasted a Page Access Token directly, /me/accounts fails on node type (Page).
-      // Fall back to /me?fields=id,name and return that single Page.
+      // System User tokens use /me/assigned_pages instead of /me/accounts
+      try {
+        const assigned = await fetchGraph(
+          '/me/assigned_pages?fields=id,name,access_token',
+          token
+        );
+        if (Array.isArray(assigned?.data) && assigned.data.length > 0) {
+          return res.json({
+            pages: assigned.data.map((p) => ({
+              id: String(p.id),
+              name: String(p.name || 'Facebook Page'),
+              access_token: p.access_token || token,
+            })),
+          });
+        }
+      } catch {
+        // Ignore and try Page token fallback
+      }
+
+      // Page Access Tokens fail /me/accounts on node type (Page); /me?fields=id,name returns the Page itself
       try {
         const pageSelf = await fetchGraph('/me?fields=id,name', token);
         if (pageSelf?.id) {
@@ -205,7 +223,7 @@ app.post('/api/meta/pages', async (req, res) => {
           });
         }
       } catch {
-        // Re-throw original error
+        // Re-throw original error below
       }
       throw accountsErr;
     }
