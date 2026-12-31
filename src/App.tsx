@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { User, onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   addDoc,
@@ -28,6 +28,9 @@ import {
   LogOut,
   ExternalLink,
   AlertCircle,
+  ChevronDown,
+  Briefcase,
+  Wallet,
 } from 'lucide-react';
 import {
   OperationType,
@@ -90,6 +93,27 @@ export default function App() {
   const [needsBrowserOpen, setNeedsBrowserOpen] = useState(false);
 
   const [activeModule, setActiveModule] = useState<ActiveModule>('dashboard');
+  const [openMenu, setOpenMenu] = useState<'sales' | 'accounts' | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const handlePointerDown = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
   const [stages, setStages] = useState<PipelineStage[]>([]);
   const [leads, setLeads] = useState<SolarLead[]>([]);
   const [surveys, setSurveys] = useState<SiteSurvey[]>([]);
@@ -1839,14 +1863,32 @@ export default function App() {
 
   const mobileScreenTitle: Record<ActiveModule, string> = {
     dashboard: 'Dashboard',
-    pipeline: 'Solar Pipeline',
-    calendar: 'Site Surveys',
+    pipeline: 'Leads',
+    calendar: 'Site Survey',
     quotations: 'Quotations',
-    receipts: 'Billing & Receipts',
-    invoices: 'Billing & Invoices',
+    receipts: 'Receipts',
+    invoices: 'Invoices',
     purchases: 'Purchases',
     users: 'Users & Roles',
   };
+
+  const isSalesActive =
+    activeModule === 'pipeline' ||
+    activeModule === 'calendar' ||
+    activeModule === 'quotations';
+  const isAccountsActive =
+    activeModule === 'receipts' ||
+    activeModule === 'invoices' ||
+    activeModule === 'purchases';
+
+  const hasSalesVisible =
+    effectivePermissions.pipeline.visible ||
+    effectivePermissions.calendar.visible ||
+    effectivePermissions.quotations.visible;
+  const hasAccountsVisible =
+    effectivePermissions.receipts.visible ||
+    effectivePermissions.invoices.visible ||
+    effectivePermissions.purchases.visible;
 
   if (!authReady) {
     return (
@@ -1945,44 +1987,119 @@ export default function App() {
           </div>
         </div>
 
-        {/* Native Segmented Switcher for Billing (Receipts / Invoices) on Mobile */}
-        {(activeModule === 'receipts' || activeModule === 'invoices') && (
+        {/* Native Segmented Switcher for Sales (Leads / Site Survey / Quotations) on Mobile */}
+        {isSalesActive && (
           <div className="px-4 pb-2.5">
-            <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setActiveModule('receipts')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
-                  activeModule === 'receipts'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600'
-                }`}
-              >
-                <Receipt className="h-3.5 w-3.5" />
-                Receipts ({receipts.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveModule('invoices')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
-                  activeModule === 'invoices'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600'
-                }`}
-              >
-                <FileCheck2 className="h-3.5 w-3.5" />
-                Invoices ({invoices.length})
-              </button>
+            <div className="flex rounded-xl bg-slate-100 p-1 gap-1">
+              {effectivePermissions.pipeline.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('pipeline')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'pipeline'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <Kanban className="h-3.5 w-3.5" />
+                  Leads ({leads.length})
+                </button>
+              )}
+              {effectivePermissions.calendar.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('calendar')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'calendar'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  Survey ({surveys.length})
+                </button>
+              )}
+              {effectivePermissions.quotations.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('quotations')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'quotations'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Quotes ({quotations.length})
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Native Segmented Switcher for Accounts (Receipts / Invoices / Purchases) on Mobile */}
+        {isAccountsActive && (
+          <div className="px-4 pb-2.5">
+            <div className="flex rounded-xl bg-slate-100 p-1 gap-1">
+              {effectivePermissions.receipts.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('receipts')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'receipts'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <Receipt className="h-3.5 w-3.5" />
+                  Receipts ({receipts.length})
+                </button>
+              )}
+              {effectivePermissions.invoices.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('invoices')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'invoices'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <FileCheck2 className="h-3.5 w-3.5" />
+                  Invoices ({invoices.length})
+                </button>
+              )}
+              {effectivePermissions.purchases.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('purchases')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'purchases'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <ShoppingCart className="h-3.5 w-3.5" />
+                  Purchase ({purchases.length})
+                </button>
+              )}
             </div>
           </div>
         )}
       </header>
 
-      {/* Desktop Top Navigation (md+) */}
-      <header className="sticky top-0 z-30 hidden border-b border-slate-200 bg-white md:block">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-          <div className="flex items-center gap-5">
-            <div className="flex items-center gap-2.5">
+      {/* Desktop Website Top Navigation (md+) */}
+      <header className="sticky top-0 z-30 hidden border-b border-slate-200 bg-white/95 backdrop-blur-md md:block">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-6 px-6 py-3">
+          <div className="flex items-center gap-8">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule('dashboard');
+                setOpenMenu(null);
+              }}
+              className="flex items-center gap-2.5 text-left"
+            >
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
                 <Sun className="h-5 w-5" />
               </div>
@@ -1994,136 +2111,247 @@ export default function App() {
                   Indian Residential Solar
                 </p>
               </div>
-            </div>
+            </button>
 
-            <nav className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+            <nav ref={navRef} className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setActiveModule('dashboard')}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                onClick={() => {
+                  setActiveModule('dashboard');
+                  setOpenMenu(null);
+                }}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
                   activeModule === 'dashboard'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-amber-50 text-amber-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
                 <LayoutDashboard className="h-4 w-4" />
                 Dashboard
               </button>
-              {effectivePermissions.pipeline.visible && (
-                <button
-                  type="button"
-                  onClick={() => setActiveModule('pipeline')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
-                    activeModule === 'pipeline'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+
+              {hasSalesVisible && (
+                <div
+                  className="relative"
+                  onMouseEnter={() => setOpenMenu('sales')}
+                  onMouseLeave={() => setOpenMenu((cur) => (cur === 'sales' ? null : cur))}
                 >
-                  <Kanban className="h-4 w-4" />
-                  Pipeline
-                  <span className="ml-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
-                    {leads.length}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    aria-expanded={openMenu === 'sales'}
+                    onClick={() =>
+                      setOpenMenu((cur) => (cur === 'sales' ? null : 'sales'))
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                      isSalesActive
+                        ? 'bg-amber-50 text-amber-700'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Briefcase className="h-4 w-4" />
+                    Sales
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        openMenu === 'sales' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {openMenu === 'sales' && (
+                    <div className="absolute left-0 top-full z-50 w-56 pt-1.5">
+                      <div className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                        {effectivePermissions.pipeline.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('pipeline');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'pipeline'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Kanban className="h-4 w-4" />
+                              Leads
+                            </span>
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                              {leads.length}
+                            </span>
+                          </button>
+                        )}
+                        {effectivePermissions.calendar.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('calendar');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'calendar'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Calendar className="h-4 w-4" />
+                              Site Survey
+                            </span>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                              {surveys.length}
+                            </span>
+                          </button>
+                        )}
+                        {effectivePermissions.quotations.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('quotations');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'quotations'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <FileText className="h-4 w-4" />
+                              Quotations
+                            </span>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                              {quotations.length}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
-              {effectivePermissions.calendar.visible && (
-                <button
-                  type="button"
-                  onClick={() => setActiveModule('calendar')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
-                    activeModule === 'calendar'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+
+              {hasAccountsVisible && (
+                <div
+                  className="relative"
+                  onMouseEnter={() => setOpenMenu('accounts')}
+                  onMouseLeave={() =>
+                    setOpenMenu((cur) => (cur === 'accounts' ? null : cur))
+                  }
                 >
-                  <Calendar className="h-4 w-4" />
-                  Site Survey
-                  <span className="ml-0.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
-                    {surveys.length}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    aria-expanded={openMenu === 'accounts'}
+                    onClick={() =>
+                      setOpenMenu((cur) => (cur === 'accounts' ? null : 'accounts'))
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                      isAccountsActive
+                        ? 'bg-amber-50 text-amber-700'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Wallet className="h-4 w-4" />
+                    Accounts
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        openMenu === 'accounts' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {openMenu === 'accounts' && (
+                    <div className="absolute left-0 top-full z-50 w-56 pt-1.5">
+                      <div className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                        {effectivePermissions.receipts.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('receipts');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'receipts'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Receipt className="h-4 w-4" />
+                              Receipts
+                            </span>
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                              {receipts.length}
+                            </span>
+                          </button>
+                        )}
+                        {effectivePermissions.invoices.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('invoices');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'invoices'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <FileCheck2 className="h-4 w-4" />
+                              Invoices
+                            </span>
+                            <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
+                              {invoices.length}
+                            </span>
+                          </button>
+                        )}
+                        {effectivePermissions.purchases.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('purchases');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'purchases'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <ShoppingCart className="h-4 w-4" />
+                              Purchases
+                            </span>
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                              {purchases.length}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
-              {effectivePermissions.quotations.visible && (
-                <button
-                  type="button"
-                  onClick={() => setActiveModule('quotations')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
-                    activeModule === 'quotations'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileText className="h-4 w-4" />
-                  Quotations
-                  <span className="ml-0.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
-                    {quotations.length}
-                  </span>
-                </button>
-              )}
-              {effectivePermissions.receipts.visible && (
-                <button
-                  type="button"
-                  onClick={() => setActiveModule('receipts')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
-                    activeModule === 'receipts'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Receipt className="h-4 w-4" />
-                  Receipts
-                  <span className="ml-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                    {receipts.length}
-                  </span>
-                </button>
-              )}
-              {effectivePermissions.invoices.visible && (
-                <button
-                  type="button"
-                  onClick={() => setActiveModule('invoices')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
-                    activeModule === 'invoices'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileCheck2 className="h-4 w-4" />
-                  Invoices
-                  <span className="ml-0.5 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[11px] font-bold text-indigo-800">
-                    {invoices.length}
-                  </span>
-                </button>
-              )}
-              {effectivePermissions.purchases.visible && (
-                <button
-                  type="button"
-                  onClick={() => setActiveModule('purchases')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
-                    activeModule === 'purchases'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <ShoppingCart className="h-4 w-4" />
-                  Purchases
-                  <span className="ml-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
-                    {purchases.length}
-                  </span>
-                </button>
-              )}
+
               {effectivePermissions.users.visible && (
                 <button
                   type="button"
-                  onClick={() => setActiveModule('users')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                  onClick={() => {
+                    setActiveModule('users');
+                    setOpenMenu(null);
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
                     activeModule === 'users'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
                   <Users className="h-4 w-4" />
                   Users
-                  <span className="ml-0.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
+                  <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
                     {teamUsers.length}
                   </span>
                 </button>
@@ -2548,97 +2776,74 @@ export default function App() {
               <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
             )}
             <LayoutDashboard className="h-5 w-5" />
-            <span>Home</span>
+            <span>Dashboard</span>
           </button>
 
-          {effectivePermissions.pipeline.visible && (
-            <button
-              type="button"
-              onClick={() => setActiveModule('pipeline')}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'pipeline' ? 'text-amber-600' : 'text-slate-500'
-              }`}
-            >
-              {activeModule === 'pipeline' && (
-                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
-              )}
-              <Kanban className="h-5 w-5" />
-              <span>Pipeline</span>
-            </button>
-          )}
-
-          {effectivePermissions.calendar.visible && (
-            <button
-              type="button"
-              onClick={() => setActiveModule('calendar')}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'calendar' ? 'text-amber-600' : 'text-slate-500'
-              }`}
-            >
-              {activeModule === 'calendar' && (
-                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
-              )}
-              <Calendar className="h-5 w-5" />
-              <span>Surveys</span>
-            </button>
-          )}
-
-          {effectivePermissions.quotations.visible && (
-            <button
-              type="button"
-              onClick={() => setActiveModule('quotations')}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'quotations' ? 'text-amber-600' : 'text-slate-500'
-              }`}
-            >
-              {activeModule === 'quotations' && (
-                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
-              )}
-              <FileText className="h-5 w-5" />
-              <span>Quotes</span>
-            </button>
-          )}
-
-          {(effectivePermissions.receipts.visible ||
-            effectivePermissions.invoices.visible) && (
+          {hasSalesVisible && (
             <button
               type="button"
               onClick={() => {
-                if (activeModule !== 'receipts' && activeModule !== 'invoices') {
+                if (!isSalesActive) {
                   setActiveModule(
-                    effectivePermissions.receipts.visible
-                      ? 'receipts'
-                      : 'invoices'
+                    effectivePermissions.pipeline.visible
+                      ? 'pipeline'
+                      : effectivePermissions.calendar.visible
+                      ? 'calendar'
+                      : 'quotations'
                   );
                 }
               }}
               className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'receipts' || activeModule === 'invoices'
-                  ? 'text-amber-600'
-                  : 'text-slate-500'
+                isSalesActive ? 'text-amber-600' : 'text-slate-500'
               }`}
             >
-              {(activeModule === 'receipts' || activeModule === 'invoices') && (
+              {isSalesActive && (
                 <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
               )}
-              <Receipt className="h-5 w-5" />
-              <span>Billing</span>
+              <Briefcase className="h-5 w-5" />
+              <span>Sales</span>
             </button>
           )}
 
-          {effectivePermissions.purchases.visible && (
+          {hasAccountsVisible && (
             <button
               type="button"
-              onClick={() => setActiveModule('purchases')}
+              onClick={() => {
+                if (!isAccountsActive) {
+                  setActiveModule(
+                    effectivePermissions.receipts.visible
+                      ? 'receipts'
+                      : effectivePermissions.invoices.visible
+                      ? 'invoices'
+                      : 'purchases'
+                  );
+                }
+              }}
               className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'purchases' ? 'text-amber-600' : 'text-slate-500'
+                isAccountsActive ? 'text-amber-600' : 'text-slate-500'
               }`}
             >
-              {activeModule === 'purchases' && (
+              {isAccountsActive && (
                 <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
               )}
-              <ShoppingCart className="h-5 w-5" />
-              <span>Purchases</span>
+              <Wallet className="h-5 w-5" />
+              <span>Accounts</span>
+            </button>
+          )}
+
+          {effectivePermissions.users.visible && (
+            <button
+              type="button"
+              onClick={() => setActiveModule('users')}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'users' ? 'text-amber-600' : 'text-slate-500'
+              }`}
+            >
+              {activeModule === 'users' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <Users className="h-5 w-5" />
+              <span>Users</span>
             </button>
           )}
         </div>
