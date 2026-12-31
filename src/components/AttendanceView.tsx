@@ -36,6 +36,7 @@ import {
   formatInr,
   isLeaveAutoApproved,
 } from '../types';
+import { downloadPayslipPdf } from './PayslipsView';
 
 interface AttendanceViewProps {
   staffs: TeamUser[];
@@ -556,67 +557,7 @@ export function AttendanceView({
   };
 
   const handleDownloadPayslip = (pr: PayrollRecord) => {
-    const win = window.open('', '_blank', 'width=820,height=900');
-    if (!win) return;
-    win.document.write(`<!doctype html>
-<html>
-<head>
-  <title>Payslip - ${pr.userName} (${pr.month})</title>
-  <style>
-    body { font-family: system-ui, -apple-system, sans-serif; padding: 32px; color: #0f172a; }
-    .hdr { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #e2e8f0; padding-bottom: 16px; margin-bottom: 20px; }
-    h1 { margin: 0; font-size: 20px; color: #0f172a; }
-    .sub { font-size: 12px; color: #64748b; margin-top: 4px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; font-size: 13px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 13px; }
-    th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
-    th { background: #1e293b; color: #fff; font-weight: 600; }
-    .amt { text-align: right; font-weight: 600; }
-    .total { background: #fef3c7; font-weight: 700; font-size: 14px; }
-    @media print { body { padding: 16px; } }
-  </style>
-</head>
-<body>
-  <div class="hdr">
-    <div>
-      <h1>REVGENPRO SOLUTIONS PVT LTD</h1>
-      <div class="sub">RGP Solar CRM · Staff Salary Payslip</div>
-    </div>
-    <div style="text-align:right;font-size:12px;">
-      <div><strong>Pay Period:</strong> ${pr.month}</div>
-      <div><strong>Status:</strong> ${pr.status}</div>
-    </div>
-  </div>
-  <div class="grid">
-    <div><strong>Employee:</strong> ${pr.userName}<br/><strong>Role:</strong> ${pr.roleName}</div>
-    <div style="text-align:right;"><strong>Payment Mode:</strong> ${pr.paymentMode || 'Bank Transfer'}<br/><strong>Paid Date:</strong> ${pr.paidDate || 'Pending'}</div>
-  </div>
-  <table>
-    <thead><tr><th>Attendance Summary</th><th class="amt">Days</th></tr></thead>
-    <tbody>
-      <tr><td>Days in Month</td><td class="amt">${pr.daysInMonth}</td></tr>
-      <tr><td>Present Days</td><td class="amt">${pr.presentDays}</td></tr>
-      <tr><td>Half Days</td><td class="amt">${pr.halfDays}</td></tr>
-      <tr><td>Paid Leave</td><td class="amt">${pr.leaveDays}</td></tr>
-      <tr><td>Weekly Offs</td><td class="amt">${pr.weeklyOffDays}</td></tr>
-      <tr><td>Absent Days</td><td class="amt">${pr.absentDays}</td></tr>
-      <tr class="total"><td>Total Paid Days</td><td class="amt">${pr.paidDays}</td></tr>
-    </tbody>
-  </table>
-  <table>
-    <thead><tr><th>Salary Component</th><th class="amt">Amount (INR)</th></tr></thead>
-    <tbody>
-      <tr><td>Monthly Base Salary</td><td class="amt">${formatInr(pr.monthlySalaryInr)}</td></tr>
-      <tr><td>Earned Salary (Pro-rata Paid Days)</td><td class="amt">${formatInr(pr.earnedSalaryInr)}</td></tr>
-      <tr><td>Bonus / Solar Incentives</td><td class="amt">${formatInr(pr.incentiveInr)}</td></tr>
-      <tr><td>Deductions / Advances</td><td class="amt">- ${formatInr(pr.deductionInr)}</td></tr>
-      <tr class="total"><td>Net Payable Salary</td><td class="amt">${formatInr(pr.netPayableInr)}</td></tr>
-    </tbody>
-  </table>
-  <script>window.onload = () => window.print();</script>
-</body>
-</html>`);
-    win.document.close();
+    downloadPayslipPdf(pr, profileByUserId.get(pr.userId));
   };
 
   const totalMonthPayroll = useMemo(

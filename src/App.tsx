@@ -88,6 +88,7 @@ import { PurchaseModal } from './components/PurchaseModal';
 import { VendorModal } from './components/VendorModal';
 import { UsersView } from './components/UsersView';
 import { AttendanceView } from './components/AttendanceView';
+import { PayslipsView } from './components/PayslipsView';
 import { ExpensesView } from './components/ExpensesView';
 import { SignInScreen } from './components/SignInScreen';
 import { DashboardView } from './components/DashboardView';
@@ -103,6 +104,7 @@ type ActiveModule =
   | 'purchases'
   | 'expenses'
   | 'attendance'
+  | 'payslips'
   | 'users';
 
 export default function App() {
@@ -2585,27 +2587,30 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (
-      activeModule !== 'dashboard' &&
-      !effectivePermissions[activeModule]?.visible
-    ) {
-      const order: ActiveModule[] = [
-        'dashboard',
-        'pipeline',
-        'calendar',
-        'quotations',
-        'receipts',
-        'invoices',
-        'purchases',
-        'expenses',
-        'attendance',
-        'users',
-      ];
-      const firstVisible = order.find(
-        (m) => m === 'dashboard' || effectivePermissions[m]?.visible
-      );
-      if (firstVisible) {
-        setActiveModule(firstVisible);
+    if (activeModule !== 'dashboard') {
+      const permKey = activeModule === 'payslips' ? 'attendance' : activeModule;
+      if (!effectivePermissions[permKey]?.visible) {
+        const order: ActiveModule[] = [
+          'dashboard',
+          'pipeline',
+          'calendar',
+          'quotations',
+          'receipts',
+          'invoices',
+          'purchases',
+          'expenses',
+          'attendance',
+          'payslips',
+          'users',
+        ];
+        const firstVisible = order.find(
+          (m) =>
+            m === 'dashboard' ||
+            effectivePermissions[m === 'payslips' ? 'attendance' : m]?.visible
+        );
+        if (firstVisible) {
+          setActiveModule(firstVisible);
+        }
       }
     }
   }, [activeModule, effectivePermissions]);
@@ -2639,6 +2644,7 @@ export default function App() {
     purchases: 'Purchases',
     expenses: 'Misc. Expenses',
     attendance: 'Attendance & Payroll',
+    payslips: 'Payslips',
     users: 'Staffs & Roles',
   };
 
@@ -3161,6 +3167,24 @@ export default function App() {
                 </button>
               )}
 
+              {effectivePermissions.attendance.visible && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveModule('payslips');
+                    setOpenMenu(null);
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                    activeModule === 'payslips'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <FileText className="h-4 w-4" />
+                  Payslips
+                </button>
+              )}
+
               {effectivePermissions.users.visible && (
                 <button
                   type="button"
@@ -3529,6 +3553,17 @@ export default function App() {
           />
         )}
 
+        {activeModule === 'payslips' && effectivePermissions.attendance.visible && (
+          <PayslipsView
+            payrollRecords={payrollRecords}
+            staffs={teamUsers}
+            staffProfiles={staffProfiles}
+            currentStaff={resolvedCurrentStaff}
+            canViewAll={!memberAccess || effectivePermissions.attendance.edit}
+            onOpenPayrollRun={() => setActiveModule('attendance')}
+          />
+        )}
+
         {activeModule === 'users' && effectivePermissions.users.visible && (
           <UsersView
             users={teamUsers}
@@ -3783,6 +3818,22 @@ export default function App() {
               )}
               <CalendarCheck className="h-5 w-5" />
               <span>Attendance</span>
+            </button>
+          )}
+
+          {effectivePermissions.attendance.visible && (
+            <button
+              type="button"
+              onClick={() => setActiveModule('payslips')}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'payslips' ? 'text-amber-600' : 'text-slate-500'
+              }`}
+            >
+              {activeModule === 'payslips' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <FileText className="h-5 w-5" />
+              <span>Payslips</span>
             </button>
           )}
 
