@@ -19,11 +19,16 @@ import {
   PhoneCall,
   Timer,
   Calendar,
+  Download,
+  FileSpreadsheet,
+  Printer,
 } from 'lucide-react';
 import {
   Invoice,
   MaterialPurchase,
+  MiscExpense,
   PaymentReceipt,
+  PayrollRecord,
   PipelineStage,
   Quotation,
   SiteSurvey,
@@ -46,6 +51,8 @@ interface DashboardViewProps {
   receipts: PaymentReceipt[];
   invoices: Invoice[];
   purchases: MaterialPurchase[];
+  expenses?: MiscExpense[];
+  payrollRecords?: PayrollRecord[];
   vendors: Vendor[];
   teamUsers: TeamUser[];
   canEditLeads?: boolean;
@@ -162,6 +169,8 @@ export function DashboardView({
   receipts,
   invoices,
   purchases,
+  expenses = [],
+  payrollRecords = [],
   vendors,
   teamUsers,
   canEditLeads = false,
@@ -174,6 +183,12 @@ export function DashboardView({
   const [barsMounted, setBarsMounted] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [markingId, setMarkingId] = useState<string | null>(null);
+  const [pnlScope, setPnlScope] = useState<'ALL' | 'MONTH'>('ALL');
+  const [gstMonth, setGstMonth] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [gstTab, setGstTab] = useState<'output' | 'input'>('output');
 
   useEffect(() => {
     const t = setTimeout(() => setBarsMounted(true), 60);
@@ -389,6 +404,302 @@ export function DashboardView({
   const animPurchase = useAnimatedNumber(metrics.totalPurchaseSpend);
   const animSubsidy = useAnimatedNumber(metrics.totalSubsidyPipeline);
   const animNetCash = useAnimatedNumber(metrics.netCashflow);
+
+  const pnlMetrics = useMemo(() => {
+    const inScope = (dateStr?: string) =>
+      pnlScope === 'ALL' || Boolean(dateStr && dateStr.startsWith(gstMonth));
+
+    const billedInvoices = invoices.filter(
+      (i) => (i.status === 'Issued' || i.status === 'Sent') && inScope(i.invoiceDate)
+    );
+    const revenueExclGst = billedInvoices.reduce(
+      (s, i) => s + (i.subtotalInr || 0),
+      0
+    );
+    const outputGst = billedInvoices.reduce(
+      (s, i) => s + (i.gstTotalInr || 0),
+      0
+    );
+    const revenueInclGst = billedInvoices.reduce(
+      (s, i) => s + (i.totalAmountInr || 0),
+      0
+    );
+
+    const cashCollected = receipts
+      .filter((r) => inScope(r.paymentDate))
+      .reduce((s, r) => s + (r.amountInr || 0), 0);
+
+    const scopedPurchases = purchases.filter((p) => inScope(p.purchaseDate));
+    const materialCostExclGst = scopedPurchases.reduce(
+      (s, p) => s + (p.subtotalInr || 0),
+      0
+    );
+    const inputGstCredit = scopedPurchases.reduce(
+      (s, p) => s + (p.gstTotalInr || 0),
+      0
+    );
+    const purchasePaid = scopedPurchases.reduce(
+      (s, p) => s + (p.paidAmountInr || 0),
+      0
+    );
+
+    const scopedExpenses = expenses.filter((e) => inScope(e.expenseDate));
+    const miscExpenseTotal = scopedExpenses.reduce(
+      (s, e) => s + (e.amountInr || 0),
+      0
+    );
+
+    const scopedPayroll = payrollRecords.filter(
+      (p) => pnlScope === 'ALL' || p.month === gstMonth
+    );
+    const payrollTotal = scopedPayroll.reduce(
+      (s, p) => s + (p.netPayableInr || 0),
+      0
+    );
+    const payrollPaid = scopedPayroll
+      .filter((p) => p.status === 'Paid')
+      .reduce((s, p) => s + (p.netPayableInr || 0), 0);
+
+    const grossProfit = revenueExclGst - materialCostExclGst;
+    const grossMarginPct =
+      revenueExclGst > 0 ? (grossProfit / revenueExclGst) * 100 : 0;
+    const totalOperatingExpenses = miscExpenseTotal + payrollTotal;
+    const netProfit = grossProfit - totalOperatingExpenses;
+    const netMarginPct =
+      revenueExclGst > 0 ? (netProfit / revenueExclGst) * 100 : 0;
+    const operatingCashflow =
+      cashCollected - purchasePaid - miscExpenseTotal - payrollPaid;
+
+    return {
+      billedInvoiceCount: billedInvoices.length,
+      revenueExclGst,
+      outputGst,
+      revenueInclGst,
+      cashCollected,
+      materialCostExclGst,
+      inputGstCredit,
+      grossProfit,
+      grossMarginPct,
+      miscExpenseTotal,
+      payrollTotal,
+      totalOperatingExpenses,
+      netProfit,
+      netMarginPct,
+      operatingCashflow,
+    };
+  }, [invoices, receipts, purchases, expenses, payrollRecords, pnlScope, gstMonth]);
+
+  const gstReport = useMemo(() => {
+    const outputInvoices = invoices.filter(
+      (i) =>
+        (i.status === 'Issued' || i.status === 'Sent') &&
+        i.invoiceDate?.startsWith(gstMonth)
+    );
+    const inputPurchases = purchases.filter((p) =>
+      p.purchaseDate?.startsWith(gstMonth)
+    );
+    const monthMiscExpenses = expenses.filter((e) =>
+      e.expenseDate?.startsWith(gstMonth)
+    );
+
+    const outputTaxable = outputInvoices.reduce(
+      (s, i) => s + (i.subtotalInr || 0),
+      0
+    );
+    const outputGst = outputInvoices.reduce(
+      (s, i) => s + (i.gstTotalInr || 0),
+      0
+    );
+    const outputTotal = outputInvoices.reduce(
+      (s, i) => s + (i.totalAmountInr || 0),
+      0
+    );
+
+    const inputTaxable = inputPurchases.reduce(
+      (s, p) => s + (p.subtotalInr || 0),
+      0
+    );
+    const inputGst = inputPurchases.reduce(
+      (s, p) => s + (p.gstTotalInr || 0),
+      0
+    );
+    const inputTotal = inputPurchases.reduce(
+      (s, p) => s + (p.totalAmountInr || 0),
+      0
+    );
+
+    const nonGstExpenses = monthMiscExpenses.reduce(
+      (s, e) => s + (e.amountInr || 0),
+      0
+    );
+    const netGstPayable = outputGst - inputGst;
+
+    return {
+      outputInvoices,
+      inputPurchases,
+      monthMiscExpenses,
+      outputTaxable,
+      outputGst,
+      outputTotal,
+      inputTaxable,
+      inputGst,
+      inputTotal,
+      nonGstExpenses,
+      netGstPayable,
+    };
+  }, [invoices, purchases, expenses, gstMonth]);
+
+  const handleDownloadGstCsv = () => {
+    const esc = (v: unknown) => {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const rows: string[][] = [
+      ['REVGENPRO SOLUTIONS PVT LTD - MONTHLY GST REPORT', gstMonth],
+      ['GSTIN', '33AANCR4371D1ZF'],
+      [],
+      ['SUMMARY', 'Taxable Value (INR)', 'CGST (INR)', 'SGST (INR)', 'Total GST (INR)', 'Invoice Total (INR)'],
+      [
+        'Output GST (Sales Tax Invoices)',
+        gstReport.outputTaxable.toFixed(2),
+        (gstReport.outputGst / 2).toFixed(2),
+        (gstReport.outputGst / 2).toFixed(2),
+        gstReport.outputGst.toFixed(2),
+        gstReport.outputTotal.toFixed(2),
+      ],
+      [
+        'Input GST Credit (Vendor Purchases)',
+        gstReport.inputTaxable.toFixed(2),
+        (gstReport.inputGst / 2).toFixed(2),
+        (gstReport.inputGst / 2).toFixed(2),
+        gstReport.inputGst.toFixed(2),
+        gstReport.inputTotal.toFixed(2),
+      ],
+      [
+        gstReport.netGstPayable >= 0 ? 'Net GST Payable' : 'Net ITC Credit Carried Forward',
+        '',
+        (Math.abs(gstReport.netGstPayable) / 2).toFixed(2),
+        (Math.abs(gstReport.netGstPayable) / 2).toFixed(2),
+        gstReport.netGstPayable.toFixed(2),
+        '',
+      ],
+      ['Non-GST Misc. Expenses (Excluded from ITC)', gstReport.nonGstExpenses.toFixed(2), '0.00', '0.00', '0.00', gstReport.nonGstExpenses.toFixed(2)],
+      [],
+      ['OUTPUT GST - SALES TAX INVOICES'],
+      ['Invoice #', 'Date', 'Customer Name', 'Customer GSTIN', 'Status', 'Taxable Value', 'CGST', 'SGST', 'Total GST', 'Total Amount'],
+      ...gstReport.outputInvoices.map((i) => [
+        i.invoiceNumber,
+        i.invoiceDate,
+        i.customerName,
+        i.customerGstin || 'B2C / Unregistered',
+        i.status,
+        (i.subtotalInr || 0).toFixed(2),
+        ((i.gstTotalInr || 0) / 2).toFixed(2),
+        ((i.gstTotalInr || 0) / 2).toFixed(2),
+        (i.gstTotalInr || 0).toFixed(2),
+        (i.totalAmountInr || 0).toFixed(2),
+      ]),
+      [],
+      ['INPUT GST CREDIT - VENDOR PURCHASES'],
+      ['Purchase #', 'Date', 'Vendor Name', 'Vendor GSTIN', 'Vendor Inv #', 'Taxable Value', 'CGST', 'SGST', 'Total GST', 'Total Amount'],
+      ...gstReport.inputPurchases.map((p) => [
+        p.purchaseNumber,
+        p.purchaseDate,
+        p.vendorName,
+        p.vendorGstin || 'Unregistered',
+        p.vendorInvoiceNumber || '',
+        (p.subtotalInr || 0).toFixed(2),
+        ((p.gstTotalInr || 0) / 2).toFixed(2),
+        ((p.gstTotalInr || 0) / 2).toFixed(2),
+        (p.gstTotalInr || 0).toFixed(2),
+        (p.totalAmountInr || 0).toFixed(2),
+      ]),
+    ];
+
+    const csv = rows.map((r) => r.map(esc).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `RGP_GST_Report_${gstMonth}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePrintGstPdf = () => {
+    const win = window.open('', '_blank', 'width=960,height=900');
+    if (!win) return;
+    const outRows = gstReport.outputInvoices
+      .map(
+        (i) => `<tr>
+          <td>${i.invoiceNumber}</td><td>${i.invoiceDate}</td><td>${i.customerName}</td>
+          <td>${i.customerGstin || 'B2C'}</td>
+          <td class="amt">${formatInr(i.subtotalInr)}</td>
+          <td class="amt">${formatInr(i.gstTotalInr / 2)}</td>
+          <td class="amt">${formatInr(i.gstTotalInr / 2)}</td>
+          <td class="amt">${formatInr(i.gstTotalInr)}</td>
+          <td class="amt">${formatInr(i.totalAmountInr)}</td>
+        </tr>`
+      )
+      .join('');
+    const inRows = gstReport.inputPurchases
+      .map(
+        (p) => `<tr>
+          <td>${p.purchaseNumber}</td><td>${p.purchaseDate}</td><td>${p.vendorName}</td>
+          <td>${p.vendorGstin || '—'}</td>
+          <td class="amt">${formatInr(p.subtotalInr)}</td>
+          <td class="amt">${formatInr(p.gstTotalInr / 2)}</td>
+          <td class="amt">${formatInr(p.gstTotalInr / 2)}</td>
+          <td class="amt">${formatInr(p.gstTotalInr)}</td>
+          <td class="amt">${formatInr(p.totalAmountInr)}</td>
+        </tr>`
+      )
+      .join('');
+
+    win.document.write(`<!doctype html>
+<html>
+<head>
+  <title>GST Report - ${gstMonth}</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; padding: 28px; color: #0f172a; font-size: 12px; }
+    .hdr { display: flex; justify-content: space-between; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 18px; }
+    h1 { margin: 0; font-size: 18px; }
+    h2 { margin: 18px 0 8px; font-size: 14px; color: #1e293b; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+    th { background: #1e293b; color: #fff; font-size: 11px; }
+    .amt { text-align: right; font-variant-numeric: tabular-nums; }
+    .sum { background: #fef3c7; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div><h1>REVGENPRO SOLUTIONS PVT LTD</h1><div>GSTIN: 33AANCR4371D1ZF · RGP Solar CRM</div></div>
+    <div style="text-align:right;"><strong>Monthly GST Report</strong><br/>Period: ${gstMonth}</div>
+  </div>
+  <table>
+    <thead><tr><th>Summary</th><th class="amt">Taxable Value</th><th class="amt">CGST</th><th class="amt">SGST</th><th class="amt">Total GST</th><th class="amt">Gross Total</th></tr></thead>
+    <tbody>
+      <tr><td>Output GST (Sales Invoices)</td><td class="amt">${formatInr(gstReport.outputTaxable)}</td><td class="amt">${formatInr(gstReport.outputGst / 2)}</td><td class="amt">${formatInr(gstReport.outputGst / 2)}</td><td class="amt">${formatInr(gstReport.outputGst)}</td><td class="amt">${formatInr(gstReport.outputTotal)}</td></tr>
+      <tr><td>Input GST Credit (Purchases)</td><td class="amt">${formatInr(gstReport.inputTaxable)}</td><td class="amt">${formatInr(gstReport.inputGst / 2)}</td><td class="amt">${formatInr(gstReport.inputGst / 2)}</td><td class="amt">${formatInr(gstReport.inputGst)}</td><td class="amt">${formatInr(gstReport.inputTotal)}</td></tr>
+      <tr class="sum"><td>${gstReport.netGstPayable >= 0 ? 'Net GST Payable' : 'Net ITC Balance'}</td><td class="amt">—</td><td class="amt">${formatInr(Math.abs(gstReport.netGstPayable) / 2)}</td><td class="amt">${formatInr(Math.abs(gstReport.netGstPayable) / 2)}</td><td class="amt">${formatInr(gstReport.netGstPayable)}</td><td class="amt">—</td></tr>
+    </tbody>
+  </table>
+  <h2>Output GST — Sales Tax Invoices (${gstReport.outputInvoices.length})</h2>
+  <table>
+    <thead><tr><th>Invoice #</th><th>Date</th><th>Customer</th><th>GSTIN</th><th class="amt">Taxable</th><th class="amt">CGST</th><th class="amt">SGST</th><th class="amt">GST</th><th class="amt">Total</th></tr></thead>
+    <tbody>${outRows || '<tr><td colspan="9">No issued/sent invoices in this month.</td></tr>'}</tbody>
+  </table>
+  <h2>Input GST Credit — Vendor Purchases (${gstReport.inputPurchases.length})</h2>
+  <table>
+    <thead><tr><th>Purchase #</th><th>Date</th><th>Vendor</th><th>GSTIN</th><th class="amt">Taxable</th><th class="amt">CGST</th><th class="amt">SGST</th><th class="amt">GST</th><th class="amt">Total</th></tr></thead>
+    <tbody>${inRows || '<tr><td colspan="9">No purchases in this month.</td></tr>'}</tbody>
+  </table>
+  <script>window.onload = () => window.print();</script>
+</body>
+</html>`);
+    win.document.close();
+  };
 
   return (
     <div className="space-y-4">
@@ -1158,6 +1469,300 @@ export function DashboardView({
                 })}
               </div>
             )}
+          </div>
+        </div>
+      </div>
+
+      {/* Profit & Loss (P&L) Statement + Monthly GST Report */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        {/* Profit & Loss Section */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <IndianRupee className="h-4 w-4 text-emerald-600" />
+                Profit &amp; Loss Statement (P&amp;L)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Revenue (Excl. GST) minus Material Cost, Non-GST Misc. Expenses &amp; Staff Payroll
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setPnlScope('ALL')}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  pnlScope === 'ALL'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                All Time
+              </button>
+              <button
+                type="button"
+                onClick={() => setPnlScope('MONTH')}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  pnlScope === 'MONTH'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                {gstMonth}
+              </button>
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-xs">
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <div>
+                <div className="font-semibold text-slate-800">
+                  Billed Revenue (Excl. GST)
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {pnlMetrics.billedInvoiceCount} Issued/Sent Invoice{pnlMetrics.billedInvoiceCount === 1 ? '' : 's'} · Cash Collected: {formatInr(pnlMetrics.cashCollected)}
+                </div>
+              </div>
+              <span className="font-bold text-slate-900">
+                {formatInr(pnlMetrics.revenueExclGst)}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <div>
+                <div className="font-medium text-slate-700">
+                  Less: Material Purchases (Excl. GST)
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Input GST Credit: {formatInr(pnlMetrics.inputGstCredit)}
+                </div>
+              </div>
+              <span className="font-semibold text-rose-700">
+                - {formatInr(pnlMetrics.materialCostExclGst)}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between bg-slate-50 px-4 py-2.5">
+              <div className="font-bold text-slate-900">
+                Gross Profit ({pnlMetrics.grossMarginPct.toFixed(1)}% margin)
+              </div>
+              <span
+                className={`font-bold ${
+                  pnlMetrics.grossProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                }`}
+              >
+                {formatInr(pnlMetrics.grossProfit)}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <div className="font-medium text-slate-700">
+                Less: Misc. Expenses (Non-GST: Civil, Travel, Conveyance)
+              </div>
+              <span className="font-semibold text-rose-700">
+                - {formatInr(pnlMetrics.miscExpenseTotal)}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <div className="font-medium text-slate-700">
+                Less: Staff Payroll
+              </div>
+              <span className="font-semibold text-rose-700">
+                - {formatInr(pnlMetrics.payrollTotal)}
+              </span>
+            </div>
+
+            <div
+              className={`flex items-center justify-between px-4 py-3 ${
+                pnlMetrics.netProfit >= 0 ? 'bg-emerald-50' : 'bg-rose-50'
+              }`}
+            >
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  Net Profit / (Loss)
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  Net Margin: {pnlMetrics.netMarginPct.toFixed(1)}% · Net Operating Cashflow: {formatInr(pnlMetrics.operatingCashflow)}
+                </div>
+              </div>
+              <span
+                className={`text-base font-extrabold ${
+                  pnlMetrics.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                }`}
+              >
+                {formatInr(pnlMetrics.netProfit)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Monthly GST Report Section */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <FileSpreadsheet className="h-4 w-4 text-indigo-600" />
+                Monthly GST Report
+              </h3>
+              <p className="text-xs text-slate-500">
+                Output GST (Sales) vs Input GST Credit (Purchases) · GSTIN 33AANCR4371D1ZF
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="month"
+                value={gstMonth}
+                onChange={(e) => setGstMonth(e.target.value)}
+                className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-800"
+              />
+              <button
+                type="button"
+                onClick={handleDownloadGstCsv}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                <Download className="h-3.5 w-3.5" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintGstPdf}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 text-xs">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[11px] font-medium text-slate-500">Output GST (Sales)</div>
+              <div className="mt-1 text-sm font-bold text-slate-900">
+                {formatInr(gstReport.outputGst)}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                Taxable: {formatInr(gstReport.outputTaxable)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+              <div className="text-[11px] font-medium text-indigo-700">Input GST (ITC)</div>
+              <div className="mt-1 text-sm font-bold text-indigo-900">
+                {formatInr(gstReport.inputGst)}
+              </div>
+              <div className="text-[10px] text-indigo-700">
+                Taxable: {formatInr(gstReport.inputTaxable)}
+              </div>
+            </div>
+            <div
+              className={`rounded-xl border p-3 ${
+                gstReport.netGstPayable >= 0
+                  ? 'border-amber-200 bg-amber-50/70'
+                  : 'border-emerald-200 bg-emerald-50/70'
+              }`}
+            >
+              <div className="text-[11px] font-medium text-slate-600">
+                {gstReport.netGstPayable >= 0 ? 'Net GST Payable' : 'ITC Credit Balance'}
+              </div>
+              <div className="mt-1 text-sm font-bold text-slate-900">
+                {formatInr(Math.abs(gstReport.netGstPayable))}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                Non-GST Exp: {formatInr(gstReport.nonGstExpenses)}
+              </div>
+            </div>
+          </div>
+
+          {/* View Monthly GST Invoices / Purchases */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setGstTab('output')}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    gstTab === 'output'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Sales Invoices ({gstReport.outputInvoices.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGstTab('input')}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    gstTab === 'input'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Purchase Bills ({gstReport.inputPurchases.length})
+                </button>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                CGST 50% · SGST 50%
+              </span>
+            </div>
+
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-[11px]">
+                <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                  <tr>
+                    <th className="px-3 py-2">Doc #</th>
+                    <th className="px-2 py-2">Party</th>
+                    <th className="px-2 py-2 text-right">Taxable</th>
+                    <th className="px-2 py-2 text-right">GST</th>
+                    <th className="px-3 py-2 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {gstTab === 'output' ? (
+                    gstReport.outputInvoices.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
+                          No Issued/Sent sales invoices for {gstMonth}.
+                        </td>
+                      </tr>
+                    ) : (
+                      gstReport.outputInvoices.map((inv) => (
+                        <tr key={inv.id}>
+                          <td className="px-3 py-2 font-semibold text-slate-900">
+                            {inv.invoiceNumber}
+                            <div className="text-[10px] font-normal text-slate-400">{inv.invoiceDate}</div>
+                          </td>
+                          <td className="px-2 py-2 text-slate-700">{inv.customerName}</td>
+                          <td className="px-2 py-2 text-right">{formatInr(inv.subtotalInr)}</td>
+                          <td className="px-2 py-2 text-right font-semibold text-slate-800">{formatInr(inv.gstTotalInr)}</td>
+                          <td className="px-3 py-2 text-right font-bold text-slate-900">{formatInr(inv.totalAmountInr)}</td>
+                        </tr>
+                      ))
+                    )
+                  ) : gstReport.inputPurchases.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
+                        No GST purchase bills for {gstMonth}.
+                      </td>
+                    </tr>
+                  ) : (
+                    gstReport.inputPurchases.map((pur) => (
+                      <tr key={pur.id}>
+                        <td className="px-3 py-2 font-semibold text-slate-900">
+                          {pur.purchaseNumber}
+                          <div className="text-[10px] font-normal text-slate-400">{pur.purchaseDate}</div>
+                        </td>
+                        <td className="px-2 py-2 text-slate-700">{pur.vendorName}</td>
+                        <td className="px-2 py-2 text-right">{formatInr(pur.subtotalInr)}</td>
+                        <td className="px-2 py-2 text-right font-semibold text-indigo-700">{formatInr(pur.gstTotalInr)}</td>
+                        <td className="px-3 py-2 text-right font-bold text-slate-900">{formatInr(pur.totalAmountInr)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>

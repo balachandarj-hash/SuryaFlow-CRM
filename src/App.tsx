@@ -2847,6 +2847,8 @@ export default function App() {
             receipts={receipts}
             invoices={invoices}
             purchases={purchases}
+            expenses={miscExpenses}
+            payrollRecords={payrollRecords}
             vendors={vendors}
             teamUsers={teamUsers}
             canEditLeads={effectivePermissions.pipeline.edit}
