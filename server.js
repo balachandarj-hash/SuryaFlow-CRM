@@ -60,6 +60,7 @@ async function fetchGraph(urlPath, token) {
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
+    metaAppId: process.env.META_APP_ID || '',
     hasEnvMetaToken: Boolean(
       process.env.META_ADS_ACCESS_TOKEN || process.env.META_ADS_MANAGEMENT_TOKEN
     ),

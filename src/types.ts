@@ -1205,6 +1205,7 @@ export interface MetaFieldMappingItem {
 export interface MetaIntegration {
   id: string;
   ownerId: string;
+  appId?: string;
   pageId: string;
   pageName: string;
   formId: string;

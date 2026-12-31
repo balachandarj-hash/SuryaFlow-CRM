@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Connecting Facebook to RGP Solar CRM...</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 24px 28px;
+      text-align: center;
+      max-width: 360px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+    h2 { margin: 0 0 8px; font-size: 16px; }
+    p { margin: 0; font-size: 13px; color: #64748b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 id="title">Connecting Facebook Page...</h2>
+    <p id="msg">Please wait while we send your Page &amp; Lead Forms to RGP Solar CRM.</p>
+  </div>
+  <script>
+    (function () {
+      var hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      var queryParams = new URLSearchParams(window.location.search);
+      var accessToken = hashParams.get('access_token') || queryParams.get('access_token') || '';
+      var error =
+        hashParams.get('error_description') ||
+        queryParams.get('error_description') ||
+        hashParams.get('error_message') ||
+        queryParams.get('error_message') ||
+        hashParams.get('error') ||
+        queryParams.get('error') ||
+        '';
+
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(
+          { type: 'META_OAUTH_RESULT', accessToken: accessToken, error: error },
+          window.location.origin
+        );
+        if (!error && accessToken) {
+          document.getElementById('title').textContent = 'Connected!';
+          document.getElementById('msg').textContent = 'Closing this window...';
+          setTimeout(function () { window.close(); }, 400);
+        } else {
+          document.getElementById('title').textContent = 'Facebook Connection Failed';
+          document.getElementById('msg').textContent = error || 'No access token returned.';
+        }
+      } else {
+        document.getElementById('title').textContent = 'Ready';
+        document.getElementById('msg').textContent = error || 'You can close this window and return to RGP Solar CRM.';
+      }
+    })();
+  </script>
+</body>
+</html>

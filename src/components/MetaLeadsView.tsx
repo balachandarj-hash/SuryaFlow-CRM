@@ -196,6 +196,13 @@ export function MetaLeadsView({
   onImportMetaLeads,
 }: MetaLeadsViewProps) {
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
+  const [metaAppId, setMetaAppId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('rgp_meta_app_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [accessToken, setAccessToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [hasServerToken, setHasServerToken] = useState(false);
@@ -226,6 +233,7 @@ export function MetaLeadsView({
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const webhookUrl = `${window.location.origin}/api/meta/webhook`;
+  const oauthRedirectUri = `${window.location.origin}/meta-oauth-callback.html`;
 
   useEffect(() => {
     if (!defaultStageId && stages.length > 0) {
@@ -236,7 +244,12 @@ export function MetaLeadsView({
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
-      .then((d) => setHasServerToken(Boolean(d?.hasEnvMetaToken)))
+      .then((d) => {
+        setHasServerToken(Boolean(d?.hasEnvMetaToken));
+        if (d?.metaAppId && !metaAppId) {
+          setMetaAppId(String(d.metaAppId));
+        }
+      })
       .catch(() => {});
   }, []);
 
@@ -246,7 +259,8 @@ export function MetaLeadsView({
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  const handleLoadPages = async () => {
+  const handleLoadPages = async (tokenOverride?: string) => {
+    const activeToken = (tokenOverride ?? accessToken).trim();
     setBusy('pages');
     setErrorMsg('');
     setStatusMsg('');
@@ -254,7 +268,7 @@ export function MetaLeadsView({
       const res = await fetch('/api/meta/pages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accessToken: accessToken.trim() || undefined }),
+        body: JSON.stringify({ accessToken: activeToken || undefined }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to load Facebook Pages');
@@ -266,7 +280,7 @@ export function MetaLeadsView({
         setPageName(first.name);
         if (first.access_token) setAccessToken(first.access_token);
         setStatusMsg(`Loaded ${loaded.length} Facebook Page(s).`);
-        await handleLoadForms(first.id, first.access_token || accessToken);
+        await handleLoadForms(first.id, first.access_token || activeToken);
       } else {
         setStatusMsg('No Facebook Pages found for this token. You can still enter a Form ID manually.');
       }
@@ -275,6 +289,83 @@ export function MetaLeadsView({
     } finally {
       setBusy(null);
     }
+  };
+
+  const handleConnectFacebookPopup = () => {
+    const cleanAppId = metaAppId.trim();
+    if (!cleanAppId) {
+      setErrorMsg('Enter your Meta App ID first (found at the top of your Meta App Dashboard).');
+      return;
+    }
+    try {
+      localStorage.setItem('rgp_meta_app_id', cleanAppId);
+    } catch {
+      // Ignore storage errors
+    }
+    setErrorMsg('');
+    setStatusMsg('');
+    setBusy('oauth');
+
+    const scope = [
+      'pages_show_list',
+      'pages_read_engagement',
+      'pages_manage_metadata',
+      'pages_manage_ads',
+      'leads_retrieval',
+    ].join(',');
+    const authUrl =
+      `https://www.facebook.com/v21.0/dialog/oauth` +
+      `?client_id=${encodeURIComponent(cleanAppId)}` +
+      `&redirect_uri=${encodeURIComponent(oauthRedirectUri)}` +
+      `&response_type=token` +
+      `&scope=${encodeURIComponent(scope)}`;
+
+    const w = 620;
+    const h = 720;
+    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - w) / 2));
+    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - h) / 2));
+    const popup = window.open(
+      authUrl,
+      'meta_oauth_popup',
+      `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`
+    );
+
+    if (!popup) {
+      setBusy(null);
+      setErrorMsg('Popup was blocked by your browser. Please allow popups for this site and try again.');
+      return;
+    }
+
+    const onMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (!event.data || event.data.type !== 'META_OAUTH_RESULT') return;
+      window.removeEventListener('message', onMessage);
+      clearInterval(closedCheck);
+
+      if (event.data.error) {
+        setBusy(null);
+        setErrorMsg(String(event.data.error));
+        return;
+      }
+      if (event.data.accessToken) {
+        const tok = String(event.data.accessToken);
+        setAccessToken(tok);
+        await handleLoadPages(tok);
+      } else {
+        setBusy(null);
+        setErrorMsg('Facebook did not return an access token.');
+      }
+    };
+
+    const closedCheck = setInterval(() => {
+      if (popup.closed) {
+        clearInterval(closedCheck);
+        window.removeEventListener('message', onMessage);
+        setBusy((cur) => (cur === 'oauth' ? null : cur));
+      }
+    }, 500);
+
+    window.addEventListener('message', onMessage);
   };
 
   const handleLoadForms = async (targetPageId: string, tokenOverride?: string) => {
@@ -521,12 +612,71 @@ export function MetaLeadsView({
             )}
           </div>
 
-          {/* Step 1: Token & Page/Form Selection */}
+          {/* Step 1: One-Click Facebook Popup OR Manual Token */}
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <Facebook className="h-4 w-4 text-blue-600" />
+                    Quick Connect via Facebook Popup
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Opens Meta&apos;s popup to pick your Facebook Page &amp; auto-load your Lead Forms.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy === 'oauth' || busy === 'pages'}
+                  onClick={handleConnectFacebookPopup}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#1877F2] px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-[#166FE5] disabled:opacity-50"
+                >
+                  <Facebook className="h-4 w-4" />
+                  {busy === 'oauth' ? 'Waiting for Facebook...' : 'Connect with Facebook'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                    Meta App ID
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 1234567890123456"
+                    value={metaAppId}
+                    onChange={(e) => setMetaAppId(e.target.value)}
+                    className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                    Valid OAuth Redirect URI (add in Meta App → Facebook Login)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      readOnly
+                      value={oauthRedirectUri}
+                      className="h-8 flex-1 rounded-lg border border-blue-200 bg-white px-2 font-mono text-[10px] text-slate-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyText('oauth_uri', oauthRedirectUri)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+                    >
+                      <Copy className="h-3 w-3" />
+                      {copiedField === 'oauth_uri' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div>
               <div className="mb-1 flex items-center justify-between">
                 <label className="text-[11px] font-semibold text-slate-700">
-                  Facebook Page / User Access Token
+                  Or Paste Facebook Page / User / System Token Manually
                 </label>
                 {hasServerToken && (
                   <span className="text-[10px] font-semibold text-emerald-700">
@@ -541,7 +691,7 @@ export function MetaLeadsView({
                     placeholder={
                       hasServerToken
                         ? 'Leave blank to use server token, or paste Page Token...'
-                        : 'Paste Facebook Page Access Token (EAA...)'
+                        : 'Paste Facebook Page / User / System Token (EAA...)'
                     }
                     value={accessToken}
                     onChange={(e) => setAccessToken(e.target.value)}
@@ -558,7 +708,7 @@ export function MetaLeadsView({
                 <button
                   type="button"
                   disabled={busy === 'pages'}
-                  onClick={handleLoadPages}
+                  onClick={() => handleLoadPages()}
                   className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${busy === 'pages' ? 'animate-spin' : ''}`} />
