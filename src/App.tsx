@@ -114,7 +114,7 @@ export default function App() {
   const [needsBrowserOpen, setNeedsBrowserOpen] = useState(false);
 
   const [activeModule, setActiveModule] = useState<ActiveModule>('dashboard');
-  const [openMenu, setOpenMenu] = useState<'sales' | 'accounts' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'sales' | 'accounts' | 'hr' | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -2778,6 +2778,10 @@ export default function App() {
     activeModule === 'invoices' ||
     activeModule === 'purchases' ||
     activeModule === 'expenses';
+  const isHrActive =
+    activeModule === 'attendance' ||
+    activeModule === 'payslips' ||
+    activeModule === 'users';
 
   const hasSalesVisible =
     effectivePermissions.pipeline.visible ||
@@ -2788,6 +2792,9 @@ export default function App() {
     effectivePermissions.invoices.visible ||
     effectivePermissions.purchases.visible ||
     effectivePermissions.expenses.visible;
+  const hasHrVisible =
+    effectivePermissions.attendance.visible ||
+    effectivePermissions.users.visible;
 
   if (!authReady) {
     return (
@@ -2998,6 +3005,56 @@ export default function App() {
                 >
                   <IndianRupee className="h-3.5 w-3.5" />
                   Expenses ({miscExpenses.length})
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Native Segmented Switcher for HR & Payroll (Attendance / Payslips / Staffs) on Mobile */}
+        {isHrActive && (
+          <div className="px-4 pb-2.5">
+            <div className="flex rounded-xl bg-slate-100 p-1 gap-1">
+              {effectivePermissions.attendance.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('attendance')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'attendance'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <CalendarCheck className="h-3.5 w-3.5" />
+                  Attendance
+                </button>
+              )}
+              {effectivePermissions.attendance.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('payslips')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'payslips'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Payslips
+                </button>
+              )}
+              {effectivePermissions.users.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('users')}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
+                    activeModule === 'users'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Staffs ({teamUsers.length})
                 </button>
               )}
             </div>
@@ -3270,61 +3327,105 @@ export default function App() {
                 </div>
               )}
 
-              {effectivePermissions.attendance.visible && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveModule('attendance');
-                    setOpenMenu(null);
-                  }}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
-                    activeModule === 'attendance'
-                      ? 'bg-amber-50 text-amber-700'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
+              {hasHrVisible && (
+                <div
+                  className="relative"
+                  onMouseEnter={() => setOpenMenu('hr')}
+                  onMouseLeave={() =>
+                    setOpenMenu((cur) => (cur === 'hr' ? null : cur))
+                  }
                 >
-                  <CalendarCheck className="h-4 w-4" />
-                  Attendance
-                </button>
-              )}
+                  <button
+                    type="button"
+                    aria-expanded={openMenu === 'hr'}
+                    onClick={() =>
+                      setOpenMenu((cur) => (cur === 'hr' ? null : 'hr'))
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                      isHrActive
+                        ? 'bg-amber-50 text-amber-700'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Users className="h-4 w-4" />
+                    HR &amp; Payroll
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        openMenu === 'hr' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
 
-              {effectivePermissions.attendance.visible && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveModule('payslips');
-                    setOpenMenu(null);
-                  }}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
-                    activeModule === 'payslips'
-                      ? 'bg-amber-50 text-amber-700'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <FileText className="h-4 w-4" />
-                  Payslips
-                </button>
-              )}
-
-              {effectivePermissions.users.visible && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveModule('users');
-                    setOpenMenu(null);
-                  }}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
-                    activeModule === 'users'
-                      ? 'bg-amber-50 text-amber-700'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <Users className="h-4 w-4" />
-                  Staffs
-                  <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
-                    {teamUsers.length}
-                  </span>
-                </button>
+                  {openMenu === 'hr' && (
+                    <div className="absolute left-0 top-full z-50 w-56 pt-1.5">
+                      <div className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                        {effectivePermissions.attendance.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('attendance');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'attendance'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <CalendarCheck className="h-4 w-4" />
+                              Attendance
+                            </span>
+                          </button>
+                        )}
+                        {effectivePermissions.attendance.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('payslips');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'payslips'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <FileText className="h-4 w-4" />
+                              Payslips
+                            </span>
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                              {payrollRecords.length}
+                            </span>
+                          </button>
+                        )}
+                        {effectivePermissions.users.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('users');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'users'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Users className="h-4 w-4" />
+                              Staffs
+                            </span>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                              {teamUsers.length}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
             </nav>
           </div>
@@ -3927,51 +4028,27 @@ export default function App() {
             </button>
           )}
 
-          {effectivePermissions.attendance.visible && (
+          {hasHrVisible && (
             <button
               type="button"
-              onClick={() => setActiveModule('attendance')}
+              onClick={() => {
+                if (!isHrActive) {
+                  setActiveModule(
+                    effectivePermissions.attendance.visible
+                      ? 'attendance'
+                      : 'users'
+                  );
+                }
+              }}
               className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'attendance' ? 'text-amber-600' : 'text-slate-500'
+                isHrActive ? 'text-amber-600' : 'text-slate-500'
               }`}
             >
-              {activeModule === 'attendance' && (
-                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
-              )}
-              <CalendarCheck className="h-5 w-5" />
-              <span>Attendance</span>
-            </button>
-          )}
-
-          {effectivePermissions.attendance.visible && (
-            <button
-              type="button"
-              onClick={() => setActiveModule('payslips')}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'payslips' ? 'text-amber-600' : 'text-slate-500'
-              }`}
-            >
-              {activeModule === 'payslips' && (
-                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
-              )}
-              <FileText className="h-5 w-5" />
-              <span>Payslips</span>
-            </button>
-          )}
-
-          {effectivePermissions.users.visible && (
-            <button
-              type="button"
-              onClick={() => setActiveModule('users')}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
-                activeModule === 'users' ? 'text-amber-600' : 'text-slate-500'
-              }`}
-            >
-              {activeModule === 'users' && (
+              {isHrActive && (
                 <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
               )}
               <Users className="h-5 w-5" />
-              <span>Staffs</span>
+              <span>HR &amp; Payroll</span>
             </button>
           )}
         </div>
