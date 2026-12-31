@@ -1435,9 +1435,64 @@ export default function App() {
     if (!activeUser) throw new Error('Sign in with Google to issue invoices.');
     const now = new Date().toISOString();
 
+    const optionalStrKeys = new Set([
+      'leadId',
+      'customerEmail',
+      'customerAddress',
+      'customerGstin',
+      'panelBrand',
+      'panelTechnology',
+      'inverterBrand',
+      'inverterType',
+      'inverterMppt',
+      'inverterPhase',
+      'structureType',
+      'acCableBrand',
+      'acCableSizeSqmm',
+      'dcCableBrand',
+      'dcCableSizeSqmm',
+      'earthingCableSpec',
+      'lightningArresterSpec',
+      'earthingEnclosure',
+      'warrantySummary',
+      'notes',
+      'sentAt',
+      'sentVia',
+    ]);
+
     const cleanPayload: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(data)) {
-      if (v !== undefined) cleanPayload[k] = v;
+      if (v === undefined || v === null) continue;
+      if (k === 'systemType') {
+        if (v === 'On-Grid' || v === 'Hybrid' || v === 'Off-Grid') {
+          cleanPayload[k] = v;
+        }
+        continue;
+      }
+      if (optionalStrKeys.has(k) && typeof v === 'string' && v.trim() === '') {
+        continue;
+      }
+      if (typeof v === 'number' && (!Number.isFinite(v) || v < 0)) {
+        cleanPayload[k] = 0;
+        continue;
+      }
+      cleanPayload[k] = v;
+    }
+
+    if (typeof cleanPayload.customerName === 'string') {
+      cleanPayload.customerName = cleanPayload.customerName.trim().slice(0, 120);
+    }
+    if (typeof cleanPayload.customerPhone === 'string') {
+      cleanPayload.customerPhone = cleanPayload.customerPhone.trim().slice(0, 20);
+    }
+    if (typeof cleanPayload.customerAddress === 'string') {
+      cleanPayload.customerAddress = cleanPayload.customerAddress.trim().slice(0, 500);
+    }
+    if (typeof cleanPayload.warrantySummary === 'string') {
+      cleanPayload.warrantySummary = cleanPayload.warrantySummary.trim().slice(0, 1000);
+    }
+    if (typeof cleanPayload.inverterSerialNumber === 'string') {
+      cleanPayload.inverterSerialNumber = cleanPayload.inverterSerialNumber.trim().slice(0, 200);
     }
 
     try {

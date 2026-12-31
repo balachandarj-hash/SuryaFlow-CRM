@@ -303,8 +303,8 @@ service cloud.firestore {
         && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 20
         && data.invoiceDate is string && data.invoiceDate.size() > 0 && data.invoiceDate.size() <= 20
         && data.status in ['Draft', 'Issued', 'Sent']
-        && data.panelSerialNumbers is list && data.panelSerialNumbers.size() <= 100
-        && data.inverterSerialNumber is string && data.inverterSerialNumber.size() <= 100
+        && data.panelSerialNumbers is list && data.panelSerialNumbers.size() <= 200
+        && data.inverterSerialNumber is string && data.inverterSerialNumber.size() <= 200
         && (data.status == 'Draft' || (data.panelSerialNumbers.size() > 0 && data.inverterSerialNumber.size() > 0))
         && data.items is list && data.items.size() > 0 && data.items.size() <= 15
         && isNonNegNum(data.subtotalInr)
@@ -315,7 +315,7 @@ service cloud.firestore {
         && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
         && (!('leadId' in data) || isStr(data.leadId, 128))
         && (!('customerEmail' in data) || isStr(data.customerEmail, 160))
-        && (!('customerAddress' in data) || isStr(data.customerAddress, 300))
+        && (!('customerAddress' in data) || isStr(data.customerAddress, 500))
         && (!('customerGstin' in data) || isStr(data.customerGstin, 30))
         && (!('systemType' in data) || data.systemType in ['On-Grid', 'Hybrid', 'Off-Grid'])
         && (!('capacityKw' in data) || isNonNegNum(data.capacityKw))
@@ -339,7 +339,7 @@ service cloud.firestore {
         && (!('earthingEnclosure' in data) || isStr(data.earthingEnclosure, 60))
         && (!('panelWarrantyYears' in data) || isNonNegNum(data.panelWarrantyYears))
         && (!('inverterWarrantyYears' in data) || isNonNegNum(data.inverterWarrantyYears))
-        && (!('warrantySummary' in data) || isStr(data.warrantySummary, 500))
+        && (!('warrantySummary' in data) || isStr(data.warrantySummary, 1000))
         && (!('notes' in data) || isStr(data.notes, 2000))
         && (!('sentAt' in data) || isStr(data.sentAt, 40))
         && (!('sentVia' in data) || isStr(data.sentVia, 40));
