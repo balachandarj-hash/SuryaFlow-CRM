@@ -22,6 +22,7 @@ import {
   SolarLead,
   STAGE_COLOR_CLASSES,
   formatInr,
+  getContactedToSurveyTatStatus,
   getNewLeadTatStatus,
 } from '../types';
 
@@ -70,6 +71,11 @@ export function PipelineView({
     () =>
       stages.find((s) => s.name.trim().toLowerCase() === 'new lead')?.id ||
       stages[0]?.id,
+    [stages]
+  );
+
+  const contactedStageId = useMemo(
+    () => stages.find((s) => s.name.trim().toLowerCase() === 'contacted')?.id,
     [stages]
   );
 
@@ -373,6 +379,23 @@ export function PipelineView({
                             </span>
                           );
                         })()}
+                        {lead.stageId === contactedStageId && (() => {
+                          const tat = getContactedToSurveyTatStatus(lead, nowMs);
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                tat.isBreached
+                                  ? 'bg-rose-600 text-white'
+                                  : tat.isDueSoon
+                                  ? 'bg-amber-500 text-white'
+                                  : 'bg-blue-100 text-blue-800'
+                              }`}
+                            >
+                              <Clock className="h-3 w-3" />
+                              {tat.shortLabel}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <select
@@ -558,6 +581,23 @@ export function PipelineView({
                                     : tat.isDueSoon
                                     ? 'bg-amber-500 text-white'
                                     : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                <Clock className="h-3 w-3" />
+                                {tat.shortLabel}
+                              </span>
+                            );
+                          })()}
+                          {lead.stageId === contactedStageId && (() => {
+                            const tat = getContactedToSurveyTatStatus(lead, nowMs);
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                  tat.isBreached
+                                    ? 'bg-rose-600 text-white'
+                                    : tat.isDueSoon
+                                    ? 'bg-amber-500 text-white'
+                                    : 'bg-blue-100 text-blue-800'
                                 }`}
                               >
                                 <Clock className="h-3 w-3" />

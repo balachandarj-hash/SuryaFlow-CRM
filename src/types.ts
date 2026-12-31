@@ -866,6 +866,9 @@ export const DEFAULT_ROLES: {
 
 export const NEW_LEAD_TAT_HOURS = 2;
 export const NEW_LEAD_TAT_MS = NEW_LEAD_TAT_HOURS * 60 * 60 * 1000;
+export const CONTACTED_TO_SURVEY_TAT_HOURS = 24;
+export const CONTACTED_TO_SURVEY_TAT_MS =
+  CONTACTED_TO_SURVEY_TAT_HOURS * 60 * 60 * 1000;
 
 export interface NewLeadTatStatus {
   isBreached: boolean;
@@ -886,16 +889,19 @@ function formatDurationCompact(ms: number): string {
   return `${mins}m`;
 }
 
-export function getNewLeadTatStatus(
-  createdAt?: string,
-  nowMs: number = Date.now()
+export function getStageTatStatus(
+  startIso: string | undefined,
+  tatHours: number,
+  nowMs: number = Date.now(),
+  dueSoonMs: number = 30 * 60 * 1000
 ): NewLeadTatStatus {
-  const parsed = createdAt ? new Date(createdAt).getTime() : NaN;
+  const tatMs = tatHours * 60 * 60 * 1000;
+  const parsed = startIso ? new Date(startIso).getTime() : NaN;
   const startMs = Number.isFinite(parsed) ? parsed : nowMs;
   const elapsedMs = Math.max(0, nowMs - startMs);
-  const remainingMs = NEW_LEAD_TAT_MS - elapsedMs;
+  const remainingMs = tatMs - elapsedMs;
   const isBreached = remainingMs <= 0;
-  const isDueSoon = !isBreached && remainingMs <= 30 * 60 * 1000;
+  const isDueSoon = !isBreached && remainingMs <= dueSoonMs;
 
   if (isBreached) {
     const overdue = formatDurationCompact(Math.abs(remainingMs));
@@ -915,7 +921,31 @@ export function getNewLeadTatStatus(
     isDueSoon,
     elapsedMs,
     remainingMs,
-    label: `${left} left (2h TAT)`,
+    label: `${left} left (${tatHours}h TAT)`,
     shortLabel: `${left} left`,
   };
+}
+
+export function getNewLeadTatStatus(
+  createdAt?: string,
+  nowMs: number = Date.now()
+): NewLeadTatStatus {
+  return getStageTatStatus(
+    createdAt,
+    NEW_LEAD_TAT_HOURS,
+    nowMs,
+    30 * 60 * 1000
+  );
+}
+
+export function getContactedToSurveyTatStatus(
+  lead: Pick<SolarLead, 'updatedAt' | 'createdAt'>,
+  nowMs: number = Date.now()
+): NewLeadTatStatus {
+  return getStageTatStatus(
+    lead.updatedAt || lead.createdAt,
+    CONTACTED_TO_SURVEY_TAT_HOURS,
+    nowMs,
+    4 * 60 * 60 * 1000
+  );
 }

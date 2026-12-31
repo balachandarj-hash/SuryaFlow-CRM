@@ -2457,6 +2457,7 @@ export default function App() {
             vendors={vendors}
             teamUsers={teamUsers}
             canEditLeads={effectivePermissions.pipeline.edit}
+            canCreateSurveys={effectivePermissions.calendar.create}
             onEditLead={(lead) => {
               setEditingLead(lead);
               setDefaultLeadStageId(undefined);
@@ -2469,6 +2470,12 @@ export default function App() {
               if (contactedStage) {
                 await handleMoveLeadStage(leadId, contactedStage.id);
               }
+            }}
+            onBookSurvey={() => {
+              setEditingSurvey(null);
+              setDefaultSurveyDate(undefined);
+              setDefaultSurveyTime(undefined);
+              setSurveyModalOpen(true);
             }}
             onNavigate={(mod) => setActiveModule(mod)}
           />

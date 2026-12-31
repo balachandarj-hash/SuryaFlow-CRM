@@ -18,6 +18,7 @@ import {
   Phone,
   PhoneCall,
   Timer,
+  Calendar,
 } from 'lucide-react';
 import {
   Invoice,
@@ -33,6 +34,7 @@ import {
   calculatePmSuryaGharSubsidy,
   calculateTamilNaduTopUp,
   formatInr,
+  getContactedToSurveyTatStatus,
   getNewLeadTatStatus,
 } from '../types';
 
@@ -47,8 +49,10 @@ interface DashboardViewProps {
   vendors: Vendor[];
   teamUsers: TeamUser[];
   canEditLeads?: boolean;
+  canCreateSurveys?: boolean;
   onEditLead?: (lead: SolarLead) => void;
   onMarkContacted?: (leadId: string) => Promise<void>;
+  onBookSurvey?: () => void;
   onNavigate: (
     module:
       | 'pipeline'
@@ -161,8 +165,10 @@ export function DashboardView({
   vendors,
   teamUsers,
   canEditLeads = false,
+  canCreateSurveys = false,
   onEditLead,
   onMarkContacted,
+  onBookSurvey,
   onNavigate,
 }: DashboardViewProps) {
   const [barsMounted, setBarsMounted] = useState(false);
@@ -186,10 +192,12 @@ export function DashboardView({
     );
   }, [stages]);
 
-  const contactedStageExists = useMemo(
-    () => stages.some((s) => s.name.trim().toLowerCase() === 'contacted'),
+  const contactedStage = useMemo(
+    () => stages.find((s) => s.name.trim().toLowerCase() === 'contacted'),
     [stages]
   );
+
+  const contactedStageExists = Boolean(contactedStage);
 
   const pendingNewLeads = useMemo(() => {
     if (!newLeadStage) return [];
@@ -205,6 +213,23 @@ export function DashboardView({
   const breachedTatCount = useMemo(
     () => pendingNewLeads.filter((item) => item.tat.isBreached).length,
     [pendingNewLeads]
+  );
+
+  const contactedLeadsPendingSurvey = useMemo(() => {
+    if (!contactedStage) return [];
+    return leads
+      .filter((l) => l.stageId === contactedStage.id)
+      .map((lead) => ({
+        lead,
+        tat: getContactedToSurveyTatStatus(lead, nowMs),
+      }))
+      .sort((a, b) => a.tat.remainingMs - b.tat.remainingMs);
+  }, [leads, contactedStage, nowMs]);
+
+  const breachedSurveyTatCount = useMemo(
+    () =>
+      contactedLeadsPendingSurvey.filter((item) => item.tat.isBreached).length,
+    [contactedLeadsPendingSurvey]
   );
 
   const metrics = useMemo(() => {
@@ -682,6 +707,139 @@ export function DashboardView({
         )}
       </div>
 
+      {/* Contacted Leads — Pending Site Visit Booking (24-Hr TAT) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-blue-600" />
+              Contacted Leads — Pending Site Visit Booking (24-Hr TAT)
+              {breachedSurveyTatCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-ping" />
+                  {breachedSurveyTatCount} Overdue
+                </span>
+              )}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Contacted leads must have a site visit booked within 24 hours. Oldest / overdue leads appear first.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+              Pending: {contactedLeadsPendingSurvey.length}
+            </span>
+            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+              Within 24h: {contactedLeadsPendingSurvey.length - breachedSurveyTatCount}
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('calendar')}
+              className="text-xs font-semibold text-amber-700 hover:underline ml-1"
+            >
+              Open Site Survey →
+            </button>
+          </div>
+        </div>
+
+        {contactedLeadsPendingSurvey.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-200 bg-emerald-50/40 py-6 text-xs font-medium text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            All contacted leads have site visits booked!
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+            {contactedLeadsPendingSurvey.map(({ lead, tat }) => (
+              <div
+                key={lead.id}
+                className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
+                  tat.isBreached
+                    ? 'border-rose-200 bg-rose-50/50'
+                    : tat.isDueSoon
+                    ? 'border-amber-200 bg-amber-50/50'
+                    : 'border-slate-200 bg-slate-50/50'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold text-slate-900">
+                        {lead.contactName}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
+                        <a
+                          href={`tel:${lead.contactPhone}`}
+                          className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
+                        >
+                          <Phone className="h-3 w-3" />
+                          {lead.contactPhone}
+                        </a>
+                        {lead.city && <span>· {lead.city}</span>}
+                        {lead.proposedCapacityKw ? (
+                          <span>· {lead.proposedCapacityKw} kW</span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <span
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        tat.isBreached
+                          ? 'bg-rose-600 text-white'
+                          : tat.isDueSoon
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-blue-100 text-blue-800'
+                      }`}
+                    >
+                      <Clock className="h-3 w-3" />
+                      {tat.label}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                    {lead.leadSource && (
+                      <span className="rounded bg-white px-1.5 py-0.5 border border-slate-200">
+                        {lead.leadSource}
+                      </span>
+                    )}
+                    {lead.assignedTo && (
+                      <span className="rounded bg-white px-1.5 py-0.5 border border-slate-200">
+                        Owner: {lead.assignedTo}
+                      </span>
+                    )}
+                    <span className="rounded bg-white px-1.5 py-0.5 border border-slate-200">
+                      Priority: {lead.priority}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-end gap-2 border-t border-slate-200/70 pt-2.5">
+                  {onEditLead && (
+                    <button
+                      type="button"
+                      onClick={() => onEditLead(lead)}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      View Lead
+                    </button>
+                  )}
+                  {canCreateSurveys && onBookSurvey && (
+                    <button
+                      type="button"
+                      onClick={onBookSurvey}
+                      className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+                    >
+                      <Calendar className="h-3 w-3" />
+                      Book Site Visit
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Animated Conversion & Operations Rings + Action Alerts */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2">
@@ -763,6 +921,37 @@ export function DashboardView({
                 >
                   {pendingNewLeads.length}
                   {breachedTatCount > 0 ? ` (${breachedTatCount} late)` : ''}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('calendar')}
+                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition ${
+                  breachedSurveyTatCount > 0
+                    ? 'border-rose-200 bg-rose-50/70 hover:bg-rose-100/70'
+                    : 'border-blue-200 bg-blue-50/70 hover:bg-blue-100/70'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Calendar
+                    className={`h-4 w-4 ${
+                      breachedSurveyTatCount > 0 ? 'text-rose-700' : 'text-blue-700'
+                    }`}
+                  />
+                  <span className="font-medium text-slate-800">
+                    Pending Site Visit Booking (24h TAT)
+                  </span>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold text-white ${
+                    breachedSurveyTatCount > 0 ? 'bg-rose-600' : 'bg-blue-600'
+                  }`}
+                >
+                  {contactedLeadsPendingSurvey.length}
+                  {breachedSurveyTatCount > 0
+                    ? ` (${breachedSurveyTatCount} late)`
+                    : ''}
                 </span>
               </button>
 
