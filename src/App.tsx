@@ -1509,55 +1509,72 @@ export default function App() {
         totalPaidForQuote >= linkedQuote.totalAmountInr &&
         !alreadyHasInvoice
       ) {
+        const clampStr = (v: unknown, max: number) =>
+          typeof v === 'string' ? v.trim().slice(0, max) : '';
         const draftPayload: Record<string, unknown> = {
           ownerId: workspaceOwnerId || activeUser.uid,
-          invoiceNumber: nextInvoiceNumber,
-          quotationId: linkedQuote.id,
-          quoteNumber: linkedQuote.quoteNumber,
-          customerName: linkedQuote.customerName,
-          customerPhone: linkedQuote.customerPhone,
-          invoiceDate: data.paymentDate,
+          invoiceNumber: nextInvoiceNumber.slice(0, 40),
+          quotationId: linkedQuote.id.slice(0, 128),
+          quoteNumber: (linkedQuote.quoteNumber || 'QT').slice(0, 40),
+          customerName: clampStr(linkedQuote.customerName, 120) || 'Customer',
+          customerPhone: clampStr(linkedQuote.customerPhone, 20) || 'N/A',
+          invoiceDate: clampStr(data.paymentDate, 20) || new Date().toISOString().slice(0, 10),
           status: 'Draft',
           panelSerialNumbers: [],
           inverterSerialNumber: '',
-          items: linkedQuote.items,
-          subtotalInr: linkedQuote.subtotalInr,
-          gstTotalInr: linkedQuote.gstTotalInr,
-          totalAmountInr: linkedQuote.totalAmountInr,
-          totalPaidInr: totalPaidForQuote,
+          items: (linkedQuote.items || []).slice(0, 15),
+          subtotalInr: Math.max(0, Number(linkedQuote.subtotalInr) || 0),
+          gstTotalInr: Math.max(0, Number(linkedQuote.gstTotalInr) || 0),
+          totalAmountInr: Math.max(0, Number(linkedQuote.totalAmountInr) || 0),
+          totalPaidInr: Math.max(0, Number(totalPaidForQuote) || 0),
           createdAt: now,
           updatedAt: now,
         };
-        const optionalFields: Array<[string, unknown]> = [
-          ['leadId', linkedQuote.leadId],
-          ['customerEmail', linkedQuote.customerEmail],
-          ['customerAddress', linkedQuote.customerAddress],
-          ['systemType', linkedQuote.systemType],
+        const strLimits: Array<[string, unknown, number]> = [
+          ['leadId', linkedQuote.leadId, 128],
+          ['customerEmail', linkedQuote.customerEmail, 160],
+          ['customerAddress', linkedQuote.customerAddress, 500],
+          ['panelBrand', linkedQuote.panelBrand, 80],
+          ['panelTechnology', linkedQuote.panelTechnology, 60],
+          ['inverterBrand', linkedQuote.inverterBrand, 80],
+          ['inverterType', linkedQuote.inverterType, 40],
+          ['inverterMppt', linkedQuote.inverterMppt, 40],
+          ['inverterPhase', linkedQuote.inverterPhase, 40],
+          ['structureType', linkedQuote.structureType, 80],
+          ['acCableBrand', linkedQuote.acCableBrand, 60],
+          ['acCableSizeSqmm', linkedQuote.acCableSizeSqmm, 30],
+          ['dcCableBrand', linkedQuote.dcCableBrand, 60],
+          ['dcCableSizeSqmm', linkedQuote.dcCableSizeSqmm, 30],
+          ['earthingCableSpec', linkedQuote.earthingCableSpec, 100],
+          ['lightningArresterSpec', linkedQuote.lightningArresterSpec, 100],
+          ['earthingEnclosure', linkedQuote.earthingEnclosure, 60],
+          ['warrantySummary', linkedQuote.warrantySummary, 1000],
+        ];
+        for (const [k, v, max] of strLimits) {
+          const s = clampStr(v, max);
+          if (s) draftPayload[k] = s;
+        }
+        if (
+          linkedQuote.systemType === 'On-Grid' ||
+          linkedQuote.systemType === 'Hybrid' ||
+          linkedQuote.systemType === 'Off-Grid'
+        ) {
+          draftPayload.systemType = linkedQuote.systemType;
+        }
+        const numFields: Array<[string, unknown]> = [
           ['capacityKw', linkedQuote.capacityKw],
-          ['panelBrand', linkedQuote.panelBrand],
           ['panelCapacityWp', linkedQuote.panelCapacityWp],
           ['numberOfPanels', linkedQuote.numberOfPanels],
-          ['panelTechnology', linkedQuote.panelTechnology],
-          ['inverterBrand', linkedQuote.inverterBrand],
           ['inverterCapacityKw', linkedQuote.inverterCapacityKw],
-          ['inverterType', linkedQuote.inverterType],
-          ['inverterMppt', linkedQuote.inverterMppt],
-          ['inverterPhase', linkedQuote.inverterPhase],
-          ['structureType', linkedQuote.structureType],
-          ['acCableBrand', linkedQuote.acCableBrand],
-          ['acCableSizeSqmm', linkedQuote.acCableSizeSqmm],
-          ['dcCableBrand', linkedQuote.dcCableBrand],
-          ['dcCableSizeSqmm', linkedQuote.dcCableSizeSqmm],
-          ['earthingCableSpec', linkedQuote.earthingCableSpec],
-          ['lightningArresterSpec', linkedQuote.lightningArresterSpec],
           ['earthingRodsCount', linkedQuote.earthingRodsCount],
-          ['earthingEnclosure', linkedQuote.earthingEnclosure],
           ['panelWarrantyYears', linkedQuote.panelWarrantyYears],
           ['inverterWarrantyYears', linkedQuote.inverterWarrantyYears],
-          ['warrantySummary', linkedQuote.warrantySummary],
         ];
-        for (const [k, v] of optionalFields) {
-          if (v !== undefined) draftPayload[k] = v;
+        for (const [k, v] of numFields) {
+          if (v !== undefined && v !== null && v !== '') {
+            const n = Number(v);
+            if (Number.isFinite(n) && n >= 0) draftPayload[k] = n;
+          }
         }
         await addDoc(collection(db, 'invoices'), draftPayload);
       }
@@ -1657,21 +1674,62 @@ export default function App() {
     if (typeof cleanPayload.customerName === 'string') {
       cleanPayload.customerName = cleanPayload.customerName.trim().slice(0, 120);
     }
+    if (typeof cleanPayload.customerName === 'string') {
+      cleanPayload.customerName = cleanPayload.customerName.trim().slice(0, 120) || 'Customer';
+    }
     if (typeof cleanPayload.customerPhone === 'string') {
-      cleanPayload.customerPhone = cleanPayload.customerPhone.trim().slice(0, 20);
+      cleanPayload.customerPhone = cleanPayload.customerPhone.trim().slice(0, 20) || 'N/A';
     }
-    if (typeof cleanPayload.customerAddress === 'string') {
-      cleanPayload.customerAddress = cleanPayload.customerAddress.trim().slice(0, 500);
+    const maxLengths: Record<string, number> = {
+      invoiceNumber: 40,
+      quotationId: 128,
+      quoteNumber: 40,
+      leadId: 128,
+      customerEmail: 160,
+      customerAddress: 500,
+      customerGstin: 30,
+      invoiceDate: 20,
+      panelBrand: 80,
+      panelTechnology: 60,
+      inverterBrand: 80,
+      inverterType: 40,
+      inverterMppt: 40,
+      inverterPhase: 40,
+      inverterSerialNumber: 200,
+      structureType: 80,
+      acCableBrand: 60,
+      acCableSizeSqmm: 30,
+      dcCableBrand: 60,
+      dcCableSizeSqmm: 30,
+      earthingCableSpec: 100,
+      lightningArresterSpec: 100,
+      earthingEnclosure: 60,
+      warrantySummary: 1000,
+      notes: 2000,
+      sentAt: 40,
+      sentVia: 40,
+    };
+    for (const [k, max] of Object.entries(maxLengths)) {
+      if (typeof cleanPayload[k] === 'string') {
+        const trimmed = (cleanPayload[k] as string).trim().slice(0, max);
+        if (optionalStrKeys.has(k) && !trimmed) {
+          delete cleanPayload[k];
+        } else {
+          cleanPayload[k] = trimmed;
+        }
+      }
     }
-    if (typeof cleanPayload.warrantySummary === 'string') {
-      cleanPayload.warrantySummary = cleanPayload.warrantySummary.trim().slice(0, 1000);
+    if (Array.isArray(cleanPayload.items)) {
+      cleanPayload.items = cleanPayload.items.slice(0, 15);
     }
-    if (typeof cleanPayload.inverterSerialNumber === 'string') {
-      cleanPayload.inverterSerialNumber = cleanPayload.inverterSerialNumber.trim().slice(0, 200);
+    if (Array.isArray(cleanPayload.panelSerialNumbers)) {
+      cleanPayload.panelSerialNumbers = cleanPayload.panelSerialNumbers.slice(0, 200);
     }
 
     try {
       if (existingId) {
+        delete cleanPayload.ownerId;
+        delete cleanPayload.createdAt;
         await updateDoc(doc(db, 'invoices', existingId), {
           ...cleanPayload,
           updatedAt: now,
