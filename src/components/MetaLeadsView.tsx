@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   EyeOff,
@@ -9,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Settings,
   Sparkles,
   Trash2,
   Webhook,
@@ -213,6 +216,13 @@ export function MetaLeadsView({
   const [accessToken, setAccessToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [hasServerToken, setHasServerToken] = useState(false);
+  const [showAppSettings, setShowAppSettings] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem('rgp_meta_app_id');
+    } catch {
+      return true;
+    }
+  });
 
   const [pages, setPages] = useState<MetaPageOption[]>([]);
   const [forms, setForms] = useState<MetaFormOption[]>([]);
@@ -255,6 +265,7 @@ export function MetaLeadsView({
         setHasServerToken(Boolean(d?.hasEnvMetaToken));
         if (d?.metaAppId && !metaAppId) {
           setMetaAppId(String(d.metaAppId));
+          setShowAppSettings(false);
         }
       })
       .catch(() => {});
@@ -301,7 +312,8 @@ export function MetaLeadsView({
   const handleConnectFacebookPopup = () => {
     const cleanAppId = metaAppId.trim();
     if (!cleanAppId) {
-      setErrorMsg('Enter your Meta App ID first (found at the top of your Meta App Dashboard).');
+      setShowAppSettings(true);
+      setErrorMsg('Enter your Meta App ID first in App Settings (found at the top of your Meta App Dashboard).');
       return;
     }
     try {
@@ -630,121 +642,161 @@ export function MetaLeadsView({
             )}
           </div>
 
-          {/* Step 1: One-Click Facebook Popup OR Manual Token */}
+          {/* Step 1: One-Click Facebook Popup + Collapsible App Settings */}
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
             <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                     <Facebook className="h-4 w-4 text-blue-600" />
-                    Quick Connect via Facebook Popup
+                    Quick Connect via Facebook
+                    {metaAppId.trim() && (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        App Configured
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-600">
                     Opens Meta&apos;s popup to pick your Facebook Page &amp; auto-load your Lead Forms.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy === 'oauth' || busy === 'pages'}
-                  onClick={handleConnectFacebookPopup}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#1877F2] px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-[#166FE5] disabled:opacity-50"
-                >
-                  <Facebook className="h-4 w-4" />
-                  {busy === 'oauth' ? 'Waiting for Facebook...' : 'Connect with Facebook'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
-                    Meta App ID
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 1234567890123456"
-                    value={metaAppId}
-                    onChange={(e) => setMetaAppId(e.target.value)}
-                    className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
-                    Login Config ID <span className="font-normal lowercase text-slate-400">(config_id)</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Facebook Login for Business ID"
-                    value={metaConfigId}
-                    onChange={(e) => setMetaConfigId(e.target.value)}
-                    className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
-                    Valid OAuth Redirect URI (add in Meta App → Facebook Login)
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      readOnly
-                      value={oauthRedirectUri}
-                      className="h-8 flex-1 rounded-lg border border-blue-200 bg-white px-2 font-mono text-[10px] text-slate-700"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => copyText('oauth_uri', oauthRedirectUri)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
-                    >
-                      <Copy className="h-3 w-3" />
-                      {copiedField === 'oauth_uri' ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-[11px] font-semibold text-slate-700">
-                  Or Paste Facebook Page / User / System Token Manually
-                </label>
-                {hasServerToken && (
-                  <span className="text-[10px] font-semibold text-emerald-700">
-                    Server token detected (optional to override)
-                  </span>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type={showToken ? 'text' : 'password'}
-                    placeholder={
-                      hasServerToken
-                        ? 'Leave blank to use server token, or paste Page Token...'
-                        : 'Paste Facebook Page / User / System Token (EAA...)'
-                    }
-                    value={accessToken}
-                    onChange={(e) => setAccessToken(e.target.value)}
-                    className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-3 pr-9 text-xs text-slate-800"
-                  />
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowToken((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    onClick={() => setShowAppSettings((v) => !v)}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-blue-50"
                   >
-                    {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    <Settings className="h-3.5 w-3.5 text-slate-500" />
+                    App Settings
+                    {showAppSettings ? (
+                      <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy === 'oauth' || busy === 'pages'}
+                    onClick={handleConnectFacebookPopup}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#1877F2] px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-[#166FE5] disabled:opacity-50"
+                  >
+                    <Facebook className="h-4 w-4" />
+                    {busy === 'oauth' ? 'Waiting for Facebook...' : 'Connect with Facebook'}
                   </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy === 'pages'}
-                  onClick={() => handleLoadPages()}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${busy === 'pages' ? 'animate-spin' : ''}`} />
-                  Load Pages
-                </button>
               </div>
+
+              {showAppSettings && (
+                <div className="space-y-3 border-t border-blue-200/70 pt-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                        Meta App ID
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 1234567890123456"
+                        value={metaAppId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMetaAppId(val);
+                          try {
+                            localStorage.setItem('rgp_meta_app_id', val.trim());
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                        Login Config ID <span className="font-normal lowercase text-slate-400">(config_id)</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Facebook Login for Business ID"
+                        value={metaConfigId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMetaConfigId(val);
+                          try {
+                            localStorage.setItem('rgp_meta_config_id', val.trim());
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                        Valid OAuth Redirect URI (add in Meta App → Facebook Login)
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          readOnly
+                          value={oauthRedirectUri}
+                          className="h-8 flex-1 rounded-lg border border-blue-200 bg-white px-2 font-mono text-[10px] text-slate-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => copyText('oauth_uri', oauthRedirectUri)}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {copiedField === 'oauth_uri' ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label className="text-[11px] font-semibold text-slate-700">
+                        Or Paste Facebook Page / User / System Token Manually
+                      </label>
+                      {hasServerToken && (
+                        <span className="text-[10px] font-semibold text-emerald-700">
+                          Server token detected (optional to override)
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type={showToken ? 'text' : 'password'}
+                          placeholder={
+                            hasServerToken
+                              ? 'Leave blank to use server token, or paste Page Token...'
+                              : 'Paste Facebook Page / User / System Token (EAA...)'
+                          }
+                          value={accessToken}
+                          onChange={(e) => setAccessToken(e.target.value)}
+                          className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-3 pr-9 text-xs text-slate-800"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowToken((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        >
+                          {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy === 'pages'}
+                        onClick={() => handleLoadPages()}
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${busy === 'pages' ? 'animate-spin' : ''}`} />
+                        Load Pages
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {pages.length > 0 && (
