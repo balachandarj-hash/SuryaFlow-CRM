@@ -9,7 +9,13 @@ import {
   Zap,
   Receipt,
 } from 'lucide-react';
-import { PaymentReceipt, Quotation, QuoteStatus, formatInr } from '../types';
+import {
+  PaymentReceipt,
+  Quotation,
+  QuoteStatus,
+  calculateTamilNaduTopUp,
+  formatInr,
+} from '../types';
 import {
   buildQuoteShareText,
   openPrintableProformaInvoice,
@@ -317,11 +323,25 @@ export function QuotationsView({
                     </td>
                     <td className="px-4 py-3.5 align-top font-semibold text-slate-900">
                       {formatInr(q.totalAmountInr)}
-                      {q.estimatedSubsidyInr ? (
-                        <div className="text-xs font-normal text-emerald-700">
-                          Subsidy: -{formatInr(q.estimatedSubsidyInr)}
-                        </div>
-                      ) : null}
+                      {(() => {
+                        const central = q.estimatedSubsidyInr || 0;
+                        if (!central) return null;
+                        const tnTopUp =
+                          q.subsidyEligible !== false && central <= 78000
+                            ? calculateTamilNaduTopUp(
+                                q.capacityKw,
+                                q.systemType,
+                                undefined,
+                                true
+                              )
+                            : 0;
+                        const totalSub = central + tnTopUp;
+                        return (
+                          <div className="text-xs font-normal text-emerald-700">
+                            Subsidy: -{formatInr(totalSub)}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td
                       className="px-4 py-3.5 align-top"
