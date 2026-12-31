@@ -203,6 +203,13 @@ export function MetaLeadsView({
       return '';
     }
   });
+  const [metaConfigId, setMetaConfigId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('rgp_meta_config_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [accessToken, setAccessToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [hasServerToken, setHasServerToken] = useState(false);
@@ -306,6 +313,12 @@ export function MetaLeadsView({
     setStatusMsg('');
     setBusy('oauth');
 
+    const cleanConfigId = metaConfigId.trim();
+    try {
+      localStorage.setItem('rgp_meta_config_id', cleanConfigId);
+    } catch {
+      // ignore
+    }
     const scope = [
       'pages_show_list',
       'pages_read_engagement',
@@ -313,12 +326,17 @@ export function MetaLeadsView({
       'pages_manage_ads',
       'leads_retrieval',
     ].join(',');
-    const authUrl =
-      `https://www.facebook.com/v21.0/dialog/oauth` +
-      `?client_id=${encodeURIComponent(cleanAppId)}` +
-      `&redirect_uri=${encodeURIComponent(oauthRedirectUri)}` +
-      `&response_type=token` +
-      `&scope=${encodeURIComponent(scope)}`;
+    const authUrl = cleanConfigId
+      ? `https://www.facebook.com/v21.0/dialog/oauth` +
+        `?client_id=${encodeURIComponent(cleanAppId)}` +
+        `&redirect_uri=${encodeURIComponent(oauthRedirectUri)}` +
+        `&response_type=token` +
+        `&config_id=${encodeURIComponent(cleanConfigId)}`
+      : `https://www.facebook.com/v21.0/dialog/oauth` +
+        `?client_id=${encodeURIComponent(cleanAppId)}` +
+        `&redirect_uri=${encodeURIComponent(oauthRedirectUri)}` +
+        `&response_type=token` +
+        `&scope=${encodeURIComponent(scope)}`;
 
     const w = 620;
     const h = 720;
@@ -636,7 +654,7 @@ export function MetaLeadsView({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
                     Meta App ID
@@ -646,6 +664,18 @@ export function MetaLeadsView({
                     placeholder="e.g. 1234567890123456"
                     value={metaAppId}
                     onChange={(e) => setMetaAppId(e.target.value)}
+                    className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                    Login Config ID <span className="font-normal lowercase text-slate-400">(config_id)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Facebook Login for Business ID"
+                    value={metaConfigId}
+                    onChange={(e) => setMetaConfigId(e.target.value)}
                     className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
                   />
                 </div>
