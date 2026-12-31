@@ -175,7 +175,6 @@ export function AttendanceView({
   );
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [autoMarking, setAutoMarking] = useState(false);
   const [generatingPayroll, setGeneratingPayroll] = useState(false);
   const [newHolidayDate, setNewHolidayDate] = useState('2027-01-01');
   const [newHolidayName, setNewHolidayName] = useState('');
@@ -264,39 +263,63 @@ export function AttendanceView({
     return map;
   }, [payrollRecords, selectedMonth]);
 
+  const daysInSelectedMonth = useMemo(
+    () => getDaysInMonth(selectedMonth),
+    [selectedMonth]
+  );
+
+  const holidayByDate = useMemo(() => {
+    const map = new Map<string, CompanyHoliday>();
+    for (const h of holidays) {
+      map.set(h.date, h);
+    }
+    return map;
+  }, [holidays]);
+
+  const selectedHoliday = useMemo(
+    () => holidayByDate.get(selectedDate) || null,
+    [holidayByDate, selectedDate]
+  );
+
+  const getWeeklyOffsForUser = (userId: string): WeekdayName[] => {
+    if (profileDrafts[userId]) return profileDrafts[userId].weeklyOffDays;
+    return profileByUserId.get(userId)?.weeklyOffDays || ['Sunday'];
+  };
+
   const todayStats = useMemo(() => {
     let present = 0;
     let halfDay = 0;
     let leave = 0;
     let weeklyOff = 0;
+    let holiday = 0;
     let absent = 0;
     let unmarked = 0;
 
     for (const st of activeStaffs) {
       const rec = dayRecordByUserId.get(st.id);
       if (!rec) {
-        unmarked++;
+        if (selectedHoliday) {
+          holiday++;
+        } else if (getWeeklyOffsForUser(st.id).includes(selectedWeekday)) {
+          weeklyOff++;
+        } else {
+          unmarked++;
+        }
       } else if (rec.status === 'Present') present++;
       else if (rec.status === 'Half Day') halfDay++;
       else if (rec.status === 'Leave') leave++;
       else if (rec.status === 'Weekly Off') weeklyOff++;
+      else if (rec.status === 'Holiday') holiday++;
       else if (rec.status === 'Absent') absent++;
     }
-    return { present, halfDay, leave, weeklyOff, absent, unmarked };
-  }, [activeStaffs, dayRecordByUserId]);
-
-  const daysInSelectedMonth = useMemo(
-    () => getDaysInMonth(selectedMonth),
-    [selectedMonth]
-  );
-
-  const selectedHoliday = useMemo(
-    () => holidays.find((h) => h.date === selectedDate) || null,
-    [holidays, selectedDate]
-  );
+    return { present, halfDay, leave, weeklyOff, holiday, absent, unmarked };
+  }, [activeStaffs, dayRecordByUserId, selectedHoliday, selectedWeekday, profileDrafts, profileByUserId]);
 
   const computeMonthlySummary = (userId: string) => {
     const recs = monthRecordsByUser.get(userId) || [];
+    const byDate = new Map(recs.map((r) => [r.date, r]));
+    const weeklyOffs = getWeeklyOffsForUser(userId);
+
     let presentDays = 0;
     let halfDays = 0;
     let leaveDays = 0;
@@ -304,26 +327,31 @@ export function AttendanceView({
     let holidayDays = 0;
     let absentDays = 0;
 
-    for (const r of recs) {
-      if (r.status === 'Present') presentDays++;
-      else if (r.status === 'Half Day') halfDays++;
-      else if (r.status === 'Leave') leaveDays++;
-      else if (r.status === 'Weekly Off') weeklyOffDays++;
-      else if (r.status === 'Holiday') holidayDays++;
-      else if (r.status === 'Absent') absentDays++;
+    for (let day = 1; day <= daysInSelectedMonth; day++) {
+      const dateStr = `${selectedMonth}-${String(day).padStart(2, '0')}`;
+      const r = byDate.get(dateStr);
+      if (r) {
+        if (r.status === 'Present') presentDays++;
+        else if (r.status === 'Half Day') halfDays++;
+        else if (r.status === 'Leave') leaveDays++;
+        else if (r.status === 'Weekly Off') weeklyOffDays++;
+        else if (r.status === 'Holiday') holidayDays++;
+        else if (r.status === 'Absent') absentDays++;
+      } else if (holidayByDate.has(dateStr)) {
+        holidayDays++;
+      } else if (weeklyOffs.includes(getWeekdayName(dateStr))) {
+        weeklyOffDays++;
+      }
     }
 
     const paidDays =
       presentDays + leaveDays + weeklyOffDays + holidayDays + halfDays * 0.5;
     const markedDays =
       presentDays + halfDays + leaveDays + weeklyOffDays + holidayDays + absentDays;
+    const workingMarkedDays = presentDays + halfDays + leaveDays + absentDays;
     const attendancePct =
-      markedDays > 0
-        ? Math.round(
-            ((presentDays + halfDays * 0.5) /
-              Math.max(1, markedDays - weeklyOffDays - holidayDays)) *
-              100
-          )
+      workingMarkedDays > 0
+        ? Math.round(((presentDays + halfDays * 0.5) / workingMarkedDays) * 100)
         : 0;
 
     return {
@@ -340,53 +368,11 @@ export function AttendanceView({
     };
   };
 
-  const handleAutoMarkHoliday = async () => {
-    if ((!canCreate && !canEdit) || !selectedHoliday) return;
-    setAutoMarking(true);
-    try {
-      for (const staff of activeStaffs) {
-        const existing = dayRecordByUserId.get(staff.id);
-        if (!existing) {
-          await onSaveAttendance(staff, selectedDate, {
-            status: 'Holiday',
-            notes: `Holiday: ${selectedHoliday.name}`,
-          });
-        }
-      }
-    } finally {
-      setAutoMarking(false);
-    }
-  };
-
-  const getWeeklyOffsForUser = (userId: string): WeekdayName[] => {
-    if (profileDrafts[userId]) return profileDrafts[userId].weeklyOffDays;
-    return profileByUserId.get(userId)?.weeklyOffDays || ['Sunday'];
-  };
-
   const getSalaryForUser = (userId: string): number => {
     if (profileDrafts[userId]) {
       return Number(profileDrafts[userId].monthlySalaryInr) || 0;
     }
     return profileByUserId.get(userId)?.monthlySalaryInr || 0;
-  };
-
-  const handleAutoMarkWeeklyOffs = async () => {
-    if (!canCreate && !canEdit) return;
-    setAutoMarking(true);
-    try {
-      for (const staff of activeStaffs) {
-        const existing = dayRecordByUserId.get(staff.id);
-        const weeklyOffs = getWeeklyOffsForUser(staff.id);
-        if (!existing && weeklyOffs.includes(selectedWeekday)) {
-          await onSaveAttendance(staff, selectedDate, {
-            status: 'Weekly Off',
-            notes: `Scheduled Weekly Off (${selectedWeekday})`,
-          });
-        }
-      }
-    } finally {
-      setAutoMarking(false);
-    }
   };
 
   const handleGenerateAllPayrolls = async () => {
@@ -643,12 +629,17 @@ export function AttendanceView({
               {selectedHoliday && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-800">
                   <Sparkles className="h-3.5 w-3.5 text-purple-600" />
-                  Holiday: {selectedHoliday.name}
+                  Holiday: {selectedHoliday.name} (Auto-Paid · No Marking Needed)
                 </span>
               )}
               <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
                 Present: {todayStats.present}
               </span>
+              {todayStats.holiday > 0 && (
+                <span className="rounded-full bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700">
+                  Holiday: {todayStats.holiday}
+                </span>
+              )}
               <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
                 Weekly Off: {todayStats.weeklyOff}
               </span>
@@ -658,28 +649,6 @@ export function AttendanceView({
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
                 Unmarked: {todayStats.unmarked}
               </span>
-              {(canCreate || canEdit) && selectedHoliday && (
-                <button
-                  type="button"
-                  disabled={autoMarking}
-                  onClick={handleAutoMarkHoliday}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3 py-2 text-xs font-semibold text-white hover:bg-purple-700 disabled:opacity-50"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Auto-Mark Holiday
-                </button>
-              )}
-              {(canCreate || canEdit) && (
-                <button
-                  type="button"
-                  disabled={autoMarking}
-                  onClick={handleAutoMarkWeeklyOffs}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${autoMarking ? 'animate-spin' : ''}`} />
-                  Auto-Mark {selectedWeekday} Offs
-                </button>
-              )}
             </div>
           </div>
 
@@ -699,7 +668,9 @@ export function AttendanceView({
                 <div
                   key={staff.id}
                   className={`rounded-2xl border bg-white p-4 shadow-2xs transition ${
-                    isScheduledOff
+                    selectedHoliday
+                      ? 'border-purple-200 bg-purple-50/20'
+                      : isScheduledOff
                       ? 'border-indigo-200 bg-indigo-50/20'
                       : 'border-slate-200'
                   }`}
@@ -713,15 +684,25 @@ export function AttendanceView({
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                           {staff.roleName}
                         </span>
-                        {isScheduledOff && (
+                        {selectedHoliday ? (
+                          <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-bold text-purple-700">
+                            {selectedHoliday.name}
+                          </span>
+                        ) : isScheduledOff ? (
                           <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
                             Weekly Off Day
                           </span>
-                        )}
+                        ) : null}
                       </div>
                       <div className="mt-0.5 text-xs text-slate-500">
                         Weekly Off: {weeklyOffs.length > 0 ? weeklyOffs.join(', ') : 'None'} · {staff.phone || staff.email}
                       </div>
+                      {!rec && (selectedHoliday || isScheduledOff) && (
+                        <div className="mt-1 text-[11px] font-medium text-slate-500">
+                          Marking not necessary — automatically counted as paid{' '}
+                          {selectedHoliday ? 'Holiday' : 'Weekly Off'}.
+                        </div>
+                      )}
                     </div>
 
                     {rec ? (
@@ -732,6 +713,14 @@ export function AttendanceView({
                         }`}
                       >
                         {rec.status}
+                      </span>
+                    ) : selectedHoliday ? (
+                      <span className="rounded-full border border-purple-200 bg-purple-100 px-2.5 py-0.5 text-[11px] font-bold text-purple-800">
+                        Auto: Holiday
+                      </span>
+                    ) : isScheduledOff ? (
+                      <span className="rounded-full border border-indigo-200 bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                        Auto: Weekly Off
                       </span>
                     ) : (
                       <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
@@ -991,13 +980,30 @@ export function AttendanceView({
                                   dayNum
                                 ).padStart(2, '0')}`;
                                 const rec = byDate.get(dateStr);
+                                const holiday = holidayByDate.get(dateStr);
+                                const isAutoWeeklyOff =
+                                  !holiday && weeklyOffs.includes(getWeekdayName(dateStr));
+                                const effectiveStatus: AttendanceStatus | undefined =
+                                  rec?.status ??
+                                  (holiday
+                                    ? 'Holiday'
+                                    : isAutoWeeklyOff
+                                    ? 'Weekly Off'
+                                    : undefined);
                                 const opt = STATUS_OPTIONS.find(
-                                  (o) => o.value === rec?.status
+                                  (o) => o.value === effectiveStatus
                                 );
+                                const titleText = rec
+                                  ? `${dateStr}: ${rec.status}`
+                                  : holiday
+                                  ? `${dateStr}: Holiday (${holiday.name}) · Auto`
+                                  : isAutoWeeklyOff
+                                  ? `${dateStr}: Weekly Off · Auto`
+                                  : `${dateStr}: Unmarked`;
                                 return (
                                   <div
                                     key={dateStr}
-                                    title={`${dateStr}: ${rec?.status || 'Unmarked'}`}
+                                    title={titleText}
                                     className={`flex h-9 w-9 flex-col items-center justify-center rounded-lg border text-[10px] font-bold ${
                                       opt
                                         ? opt.badgeClass
