@@ -182,11 +182,33 @@ app.post('/api/meta/pages', async (req, res) => {
           'Provide a Facebook Page / User Access Token to load Pages.',
       });
     }
-    const json = await fetchGraph(
-      '/me/accounts?fields=id,name,access_token',
-      token
-    );
-    res.json({ pages: json.data || [] });
+    try {
+      const json = await fetchGraph(
+        '/me/accounts?fields=id,name,access_token',
+        token
+      );
+      return res.json({ pages: json.data || [] });
+    } catch (accountsErr) {
+      // If the user pasted a Page Access Token directly, /me/accounts fails on node type (Page).
+      // Fall back to /me?fields=id,name and return that single Page.
+      try {
+        const pageSelf = await fetchGraph('/me?fields=id,name', token);
+        if (pageSelf?.id) {
+          return res.json({
+            pages: [
+              {
+                id: String(pageSelf.id),
+                name: String(pageSelf.name || 'Facebook Page'),
+                access_token: token,
+              },
+            ],
+          });
+        }
+      } catch {
+        // Re-throw original error
+      }
+      throw accountsErr;
+    }
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to fetch Meta Pages',
