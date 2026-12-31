@@ -1093,6 +1093,7 @@ export default function App() {
     }
 
     const now = new Date().toISOString();
+    const targetOwner = workspaceOwnerId || activeUser.uid;
 
     const cleanPayload: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(data)) {
@@ -1100,6 +1101,65 @@ export default function App() {
     }
 
     try {
+      let resolvedLeadId = data.leadId;
+
+      if (!resolvedLeadId) {
+        const phoneDigits = data.customerPhone.replace(/\D/g, '').slice(-10);
+        const emailLower = (data.customerEmail || '').trim().toLowerCase();
+        const matchedLead = leads.find((l) => {
+          const lDigits = (l.contactPhone || '').replace(/\D/g, '').slice(-10);
+          if (phoneDigits && phoneDigits.length >= 8 && lDigits === phoneDigits) {
+            return true;
+          }
+          if (
+            emailLower &&
+            l.email &&
+            l.email.trim().toLowerCase() === emailLower
+          ) {
+            return true;
+          }
+          return false;
+        });
+
+        if (matchedLead) {
+          resolvedLeadId = matchedLead.id;
+        } else {
+          const quoteStage =
+            stages.find(
+              (s) => s.name.toLowerCase() === 'quote without site survey'
+            ) || stages[0];
+          const newLeadPayload: Record<string, unknown> = {
+            ownerId: targetOwner,
+            contactName: data.customerName.trim().slice(0, 120),
+            contactPhone: data.customerPhone.trim().slice(0, 20),
+            whatsappNumber: data.customerPhone.trim().slice(0, 20),
+            state: 'Tamil Nadu',
+            stageId: quoteStage?.id || 'default-stage',
+            priority: 'Warm',
+            systemType: data.systemType || 'On-Grid',
+            proposedCapacityKw: data.capacityKw || 3,
+            quotedAmountInr: data.totalAmountInr,
+            subsidyEligible: data.subsidyEligible ?? true,
+            estimatedSubsidyInr: data.estimatedSubsidyInr ?? 0,
+            createdAt: now,
+            updatedAt: now,
+          };
+          if (data.customerEmail?.trim()) {
+            newLeadPayload.email = data.customerEmail.trim().slice(0, 160);
+          }
+          if (data.customerAddress?.trim()) {
+            newLeadPayload.address = data.customerAddress.trim().slice(0, 300);
+          }
+          if (data.panelBrand) newLeadPayload.panelBrand = data.panelBrand;
+          if (data.inverterBrand) newLeadPayload.inverterBrand = data.inverterBrand;
+          if (data.structureType) newLeadPayload.structureType = data.structureType;
+
+          const newLeadRef = await addDoc(collection(db, 'leads'), newLeadPayload);
+          resolvedLeadId = newLeadRef.id;
+        }
+        cleanPayload.leadId = resolvedLeadId;
+      }
+
       let savedId = existingId;
       if (existingId) {
         await updateDoc(doc(db, 'quotations', existingId), {
@@ -1109,15 +1169,15 @@ export default function App() {
       } else {
         const docRef = await addDoc(collection(db, 'quotations'), {
           ...cleanPayload,
-          ownerId: workspaceOwnerId || activeUser.uid,
+          ownerId: targetOwner,
           createdAt: now,
           updatedAt: now,
         });
         savedId = docRef.id;
       }
 
-      if (data.leadId) {
-        await updateDoc(doc(db, 'leads', data.leadId), {
+      if (resolvedLeadId) {
+        await updateDoc(doc(db, 'leads', resolvedLeadId), {
           quotedAmountInr: data.totalAmountInr,
           estimatedSubsidyInr: data.estimatedSubsidyInr ?? 0,
           updatedAt: now,

@@ -1081,7 +1081,9 @@ export function QuoteModal({
                   onChange={(e) => handleSelectLead(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
                 >
-                  <option value="">-- Select a lead (auto-fills details) --</option>
+                  <option value="">
+                    -- Select existing lead (or enter new contact below to auto-add to Leads) --
+                  </option>
                   {leads.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.contactName} · {l.proposedCapacityKw || '?'} kW ({l.contactPhone})
