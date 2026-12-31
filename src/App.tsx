@@ -31,6 +31,7 @@ import {
   ChevronDown,
   Briefcase,
   Wallet,
+  CalendarCheck,
 } from 'lucide-react';
 import {
   OperationType,
@@ -40,22 +41,27 @@ import {
   signInWithGoogle,
 } from './firebase';
 import {
+  AttendanceRecord,
+  AttendanceStatus,
   DEFAULT_PIPELINE_STAGES,
   DEFAULT_ROLES,
   FULL_ADMIN_PERMISSIONS,
   Invoice,
   MaterialPurchase,
   PaymentReceipt,
+  PayrollRecord,
   PipelineStage,
   Quotation,
   QuoteStatus,
   RolePermissions,
   SiteSurvey,
   SolarLead,
+  StaffProfile,
   StageColor,
   TeamUser,
   UserRole,
   Vendor,
+  WeekdayName,
 } from './types';
 import { PipelineView } from './components/PipelineView';
 import { LeadModal } from './components/LeadModal';
@@ -72,6 +78,7 @@ import { PurchasesView } from './components/PurchasesView';
 import { PurchaseModal } from './components/PurchaseModal';
 import { VendorModal } from './components/VendorModal';
 import { UsersView } from './components/UsersView';
+import { AttendanceView } from './components/AttendanceView';
 import { SignInScreen } from './components/SignInScreen';
 import { DashboardView } from './components/DashboardView';
 import { ParsedPurchasePdf } from './lib/pdfPurchaseParser';
@@ -84,6 +91,7 @@ type ActiveModule =
   | 'receipts'
   | 'invoices'
   | 'purchases'
+  | 'attendance'
   | 'users';
 
 export default function App() {
@@ -124,6 +132,9 @@ export default function App() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [roles, setRoles] = useState<UserRole[]>([]);
   const [teamUsers, setTeamUsers] = useState<TeamUser[]>([]);
+  const [staffProfiles, setStaffProfiles] = useState<StaffProfile[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
   const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
   const [workspaceOwnerId, setWorkspaceOwnerId] = useState<string | null>(null);
   const [memberAccess, setMemberAccess] = useState<{
@@ -177,6 +188,9 @@ export default function App() {
     let unsubVendors: (() => void) | null = null;
     let unsubRoles: (() => void) | null = null;
     let unsubTeamUsers: (() => void) | null = null;
+    let unsubStaffProfiles: (() => void) | null = null;
+    let unsubAttendance: (() => void) | null = null;
+    let unsubPayroll: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
       unsubStages?.();
@@ -189,6 +203,9 @@ export default function App() {
       unsubVendors?.();
       unsubRoles?.();
       unsubTeamUsers?.();
+      unsubStaffProfiles?.();
+      unsubAttendance?.();
+      unsubPayroll?.();
       unsubStages = null;
       unsubLeads = null;
       unsubSurveys = null;
@@ -199,6 +216,9 @@ export default function App() {
       unsubVendors = null;
       unsubRoles = null;
       unsubTeamUsers = null;
+      unsubStaffProfiles = null;
+      unsubAttendance = null;
+      unsubPayroll = null;
 
       setUser(currentUser);
 
@@ -216,6 +236,9 @@ export default function App() {
         setVendors([]);
         setRoles([]);
         setTeamUsers([]);
+        setStaffProfiles([]);
+        setAttendanceRecords([]);
+        setPayrollRecords([]);
         setPreviewRoleId(null);
         setSeededUserId(null);
         setSeededRolesUserId(null);
@@ -226,6 +249,7 @@ export default function App() {
       let targetOwnerId = currentUser.uid;
       let resolvedMember: {
         ownerId: string;
+        teamUserId?: string;
         roleId: string;
         roleName: string;
         name: string;
@@ -240,6 +264,7 @@ export default function App() {
           if (accessSnap.exists()) {
             const d = accessSnap.data() as {
               ownerId: string;
+              teamUserId?: string;
               roleId: string;
               roleName: string;
               name: string;
@@ -539,6 +564,81 @@ export default function App() {
           handleFirestoreError(err, OperationType.LIST, 'team_users');
         }
       );
+
+      const isNonAdminMember = Boolean(
+        resolvedMember && resolvedMember.roleName !== 'Administrator'
+      );
+      const staffProfilesQ =
+        isNonAdminMember && resolvedMember?.teamUserId
+          ? query(
+              collection(db, 'staff_profiles'),
+              where('ownerId', '==', targetOwnerId),
+              where('userId', '==', resolvedMember.teamUserId)
+            )
+          : query(
+              collection(db, 'staff_profiles'),
+              where('ownerId', '==', targetOwnerId)
+            );
+
+      unsubStaffProfiles = onSnapshot(
+        staffProfilesQ,
+        (snap) => {
+          setStaffProfiles(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<StaffProfile, 'id'>),
+            }))
+          );
+        },
+        (err) => {
+          setAuthError(`[staff-profiles-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'staff_profiles');
+        }
+      );
+
+      unsubAttendance = onSnapshot(
+        query(collection(db, 'attendance_records'), where('ownerId', '==', targetOwnerId)),
+        (snap) => {
+          setAttendanceRecords(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<AttendanceRecord, 'id'>),
+            }))
+          );
+        },
+        (err) => {
+          setAuthError(`[attendance-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'attendance_records');
+        }
+      );
+
+      const payrollQ =
+        isNonAdminMember && resolvedMember?.teamUserId
+          ? query(
+              collection(db, 'payroll_records'),
+              where('ownerId', '==', targetOwnerId),
+              where('userId', '==', resolvedMember.teamUserId)
+            )
+          : query(
+              collection(db, 'payroll_records'),
+              where('ownerId', '==', targetOwnerId)
+            );
+
+      unsubPayroll = onSnapshot(
+        payrollQ,
+        (snap) => {
+          setPayrollRecords(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<PayrollRecord, 'id'>),
+            }))
+          );
+        },
+        (err) => {
+          setAuthError(`[payroll-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'payroll_records');
+        }
+      );
     });
 
     return () => {
@@ -553,6 +653,9 @@ export default function App() {
       unsubVendors?.();
       unsubRoles?.();
       unsubTeamUsers?.();
+      unsubStaffProfiles?.();
+      unsubAttendance?.();
+      unsubPayroll?.();
     };
   }, [seededUserId, seededRolesUserId]);
 
@@ -1808,15 +1911,148 @@ export default function App() {
     ? roles.find((r) => r.id === previewRoleId) || null
     : null;
 
+  const handleSaveStaffProfile = async (
+    staff: TeamUser,
+    data: {
+      weeklyOffDays: WeekdayName[];
+      monthlySalaryInr: number;
+      bankAccount?: string;
+      upiId?: string;
+      notes?: string;
+    }
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in to save staff settings.');
+    const ownerId = workspaceOwnerId || activeUser.uid;
+    const now = new Date().toISOString();
+    const docId = `${ownerId}_${staff.id}`;
+    const existing = staffProfiles.find((p) => p.userId === staff.id);
+    const payload: Record<string, unknown> = {
+      ownerId,
+      userId: staff.id,
+      userName: staff.name.slice(0, 120),
+      weeklyOffDays: data.weeklyOffDays.slice(0, 7),
+      monthlySalaryInr: Math.max(0, Number(data.monthlySalaryInr) || 0),
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+    if (data.bankAccount?.trim()) payload.bankAccount = data.bankAccount.trim().slice(0, 120);
+    if (data.upiId?.trim()) payload.upiId = data.upiId.trim().slice(0, 120);
+    if (data.notes?.trim()) payload.notes = data.notes.trim().slice(0, 1000);
+    try {
+      await setDoc(doc(db, 'staff_profiles', existing?.id || docId), payload);
+    } catch (err) {
+      setAuthError(`[staff-profile-save] ${err instanceof Error ? err.message : String(err)}`);
+      handleFirestoreError(err, OperationType.WRITE, `staff_profiles/${existing?.id || docId}`);
+      throw err;
+    }
+  };
+
+  const handleSaveAttendance = async (
+    staff: TeamUser,
+    date: string,
+    data: {
+      status: AttendanceStatus;
+      checkIn?: string;
+      checkOut?: string;
+      notes?: string;
+    }
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in to mark attendance.');
+    const ownerId = workspaceOwnerId || activeUser.uid;
+    const now = new Date().toISOString();
+    const docId = `${ownerId}_${staff.id}_${date}`;
+    const existing = attendanceRecords.find(
+      (r) => r.userId === staff.id && r.date === date
+    );
+    const payload: Record<string, unknown> = {
+      ownerId,
+      userId: staff.id,
+      userName: staff.name.slice(0, 120),
+      date,
+      status: data.status,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+    if (data.checkIn?.trim()) payload.checkIn = data.checkIn.trim().slice(0, 20);
+    if (data.checkOut?.trim()) payload.checkOut = data.checkOut.trim().slice(0, 20);
+    if (data.notes?.trim()) payload.notes = data.notes.trim().slice(0, 500);
+    try {
+      await setDoc(doc(db, 'attendance_records', existing?.id || docId), payload);
+    } catch (err) {
+      setAuthError(`[attendance-save] ${err instanceof Error ? err.message : String(err)}`);
+      handleFirestoreError(err, OperationType.WRITE, `attendance_records/${existing?.id || docId}`);
+      throw err;
+    }
+  };
+
+  const handleSavePayroll = async (
+    data: Omit<PayrollRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in to save payroll.');
+    const ownerId = workspaceOwnerId || activeUser.uid;
+    const now = new Date().toISOString();
+    const docId = existingId || `${ownerId}_${data.userId}_${data.month}`;
+    const existing = payrollRecords.find(
+      (p) => p.id === existingId || (p.userId === data.userId && p.month === data.month)
+    );
+    const payload: Record<string, unknown> = {
+      ownerId,
+      userId: data.userId,
+      userName: data.userName.slice(0, 120),
+      roleName: data.roleName.slice(0, 80),
+      month: data.month,
+      daysInMonth: Math.max(0, Math.min(31, Number(data.daysInMonth) || 0)),
+      presentDays: Math.max(0, Math.min(31, Number(data.presentDays) || 0)),
+      halfDays: Math.max(0, Math.min(31, Number(data.halfDays) || 0)),
+      leaveDays: Math.max(0, Math.min(31, Number(data.leaveDays) || 0)),
+      weeklyOffDays: Math.max(0, Math.min(31, Number(data.weeklyOffDays) || 0)),
+      absentDays: Math.max(0, Math.min(31, Number(data.absentDays) || 0)),
+      paidDays: Math.max(0, Math.min(31, Number(data.paidDays) || 0)),
+      monthlySalaryInr: Math.max(0, Number(data.monthlySalaryInr) || 0),
+      earnedSalaryInr: Math.max(0, Number(data.earnedSalaryInr) || 0),
+      incentiveInr: Math.max(0, Number(data.incentiveInr) || 0),
+      deductionInr: Math.max(0, Number(data.deductionInr) || 0),
+      netPayableInr: Math.max(0, Number(data.netPayableInr) || 0),
+      status: data.status,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+    if (data.paymentMode) payload.paymentMode = data.paymentMode;
+    if (data.paidDate?.trim()) payload.paidDate = data.paidDate.trim().slice(0, 20);
+    if (data.notes?.trim()) payload.notes = data.notes.trim().slice(0, 1000);
+    try {
+      await setDoc(doc(db, 'payroll_records', existing?.id || docId), payload);
+    } catch (err) {
+      setAuthError(`[payroll-save] ${err instanceof Error ? err.message : String(err)}`);
+      handleFirestoreError(err, OperationType.WRITE, `payroll_records/${existing?.id || docId}`);
+      throw err;
+    }
+  };
+
   const memberRole = memberAccess
     ? roles.find((r) => r.id === memberAccess.roleId) || null
     : null;
 
-  const effectivePermissions: RolePermissions = previewRole
+  const rawPermissions: RolePermissions = previewRole
     ? previewRole.permissions
     : memberRole
       ? memberRole.permissions
       : FULL_ADMIN_PERMISSIONS;
+
+  const effectivePermissions: RolePermissions = {
+    ...rawPermissions,
+    attendance: rawPermissions.attendance || {
+      visible: true,
+      read: true,
+      create: false,
+      edit: false,
+      delete: false,
+    },
+  };
 
   useEffect(() => {
     if (
@@ -1831,6 +2067,7 @@ export default function App() {
         'receipts',
         'invoices',
         'purchases',
+        'attendance',
         'users',
       ];
       const firstVisible = order.find(
@@ -1869,7 +2106,8 @@ export default function App() {
     receipts: 'Receipts',
     invoices: 'Invoices',
     purchases: 'Purchases',
-    users: 'Users & Roles',
+    attendance: 'Attendance & Payroll',
+    users: 'Staffs & Roles',
   };
 
   const isSalesActive =
@@ -2335,6 +2573,24 @@ export default function App() {
                 </div>
               )}
 
+              {effectivePermissions.attendance.visible && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveModule('attendance');
+                    setOpenMenu(null);
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                    activeModule === 'attendance'
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <CalendarCheck className="h-4 w-4" />
+                  Attendance
+                </button>
+              )}
+
               {effectivePermissions.users.visible && (
                 <button
                   type="button"
@@ -2349,7 +2605,7 @@ export default function App() {
                   }`}
                 >
                   <Users className="h-4 w-4" />
-                  Users
+                  Staffs
                   <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
                     {teamUsers.length}
                   </span>
@@ -2610,6 +2866,21 @@ export default function App() {
           />
         )}
 
+        {activeModule === 'attendance' && effectivePermissions.attendance.visible && (
+          <AttendanceView
+            staffs={teamUsers}
+            staffProfiles={staffProfiles}
+            attendanceRecords={attendanceRecords}
+            payrollRecords={payrollRecords}
+            canCreate={effectivePermissions.attendance.create}
+            canEdit={effectivePermissions.attendance.edit}
+            onSaveStaffProfile={handleSaveStaffProfile}
+            onSaveAttendance={handleSaveAttendance}
+            onSavePayroll={handleSavePayroll}
+            onOpenStaffs={() => setActiveModule('users')}
+          />
+        )}
+
         {activeModule === 'users' && effectivePermissions.users.visible && (
           <UsersView
             users={teamUsers}
@@ -2851,6 +3122,22 @@ export default function App() {
             </button>
           )}
 
+          {effectivePermissions.attendance.visible && (
+            <button
+              type="button"
+              onClick={() => setActiveModule('attendance')}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition active:scale-95 ${
+                activeModule === 'attendance' ? 'text-amber-600' : 'text-slate-500'
+              }`}
+            >
+              {activeModule === 'attendance' && (
+                <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
+              )}
+              <CalendarCheck className="h-5 w-5" />
+              <span>Attendance</span>
+            </button>
+          )}
+
           {effectivePermissions.users.visible && (
             <button
               type="button"
@@ -2863,7 +3150,7 @@ export default function App() {
                 <span className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-600" />
               )}
               <Users className="h-5 w-5" />
-              <span>Users</span>
+              <span>Staffs</span>
             </button>
           )}
         </div>

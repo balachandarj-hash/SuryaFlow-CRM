@@ -474,7 +474,7 @@ service cloud.firestore {
           'pipeline', 'calendar', 'quotations', 'receipts', 'invoices', 'purchases', 'users'
         ])
         && data.permissions.keys().hasOnly([
-          'pipeline', 'calendar', 'quotations', 'receipts', 'invoices', 'purchases', 'users'
+          'pipeline', 'calendar', 'quotations', 'receipts', 'invoices', 'purchases', 'users', 'attendance'
         ])
         && isValidModulePerm(data.permissions.pipeline)
         && isValidModulePerm(data.permissions.calendar)
@@ -483,6 +483,7 @@ service cloud.firestore {
         && isValidModulePerm(data.permissions.invoices)
         && isValidModulePerm(data.permissions.purchases)
         && isValidModulePerm(data.permissions.users)
+        && (!('attendance' in data.permissions) || isValidModulePerm(data.permissions.attendance))
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
         && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
         && (!('description' in data) || isStr(data.description, 300))
@@ -565,6 +566,146 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid
         && isValidWorkspaceAccess(request.resource.data, emailId)
         && areImmutableFieldsUnchanged(['ownerId', 'email']);
+    }
+
+    function memberAccessDoc() {
+      return get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower()));
+    }
+
+    function memberRoleDoc(roleId) {
+      return get(/databases/$(database)/documents/roles/$(roleId));
+    }
+
+    function isAttendancePerm(ownerId, action) {
+      return isAuthenticated() && (
+        request.auth.uid == ownerId
+        || (
+          isActiveMemberOf(ownerId)
+          && memberAccessDoc().data.roleId is string
+          && exists(/databases/$(database)/documents/roles/$(memberAccessDoc().data.roleId))
+          && memberRoleDoc(memberAccessDoc().data.roleId).data.ownerId == ownerId
+          && memberRoleDoc(memberAccessDoc().data.roleId).data.permissions.get('attendance', {'visible': true, 'read': true, 'create': false, 'edit': false, 'delete': false})[action] == true
+        )
+      );
+    }
+
+    function isSelfStaffRecord(ownerId, targetUserId) {
+      return isActiveMemberOf(ownerId)
+        && memberAccessDoc().data.teamUserId == targetUserId;
+    }
+
+    function isValidStaffProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'userId', 'userName', 'weeklyOffDays', 'monthlySalaryInr', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'userId', 'userName', 'weeklyOffDays', 'monthlySalaryInr',
+          'bankAccount', 'upiId', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() > 0 && data.userName.size() <= 120
+        && data.weeklyOffDays is list
+        && data.weeklyOffDays.size() <= 7
+        && data.weeklyOffDays.hasOnly(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])
+        && isNonNegNum(data.monthlySalaryInr) && data.monthlySalaryInr <= 10000000
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('bankAccount' in data) || isStr(data.bankAccount, 120))
+        && (!('upiId' in data) || isStr(data.upiId, 120))
+        && (!('notes' in data) || isStr(data.notes, 1000));
+    }
+
+    match /staff_profiles/{profileId} {
+      allow get, list: if isAttendancePerm(resource.data.ownerId, 'edit')
+        || isSelfStaffRecord(resource.data.ownerId, resource.data.userId);
+      allow delete: if isAttendancePerm(resource.data.ownerId, 'delete');
+      allow create: if isAttendancePerm(request.resource.data.ownerId, 'create')
+        && isValidStaffProfile(request.resource.data);
+      allow update: if isAttendancePerm(resource.data.ownerId, 'edit')
+        && isValidStaffProfile(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'userId', 'createdAt']);
+    }
+
+    function isValidAttendanceRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'userId', 'userName', 'date', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'userId', 'userName', 'date', 'status',
+          'checkIn', 'checkOut', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() > 0 && data.userName.size() <= 120
+        && data.date is string && data.date.size() == 10
+        && data.status in ['Present', 'Half Day', 'Absent', 'Leave', 'Weekly Off']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('checkIn' in data) || isStr(data.checkIn, 20))
+        && (!('checkOut' in data) || isStr(data.checkOut, 20))
+        && (!('notes' in data) || isStr(data.notes, 500));
+    }
+
+    match /attendance_records/{recordId} {
+      allow get, list: if isAttendancePerm(resource.data.ownerId, 'read');
+      allow delete: if isAttendancePerm(resource.data.ownerId, 'delete');
+      allow create: if isAttendancePerm(request.resource.data.ownerId, 'create')
+        && isValidAttendanceRecord(request.resource.data);
+      allow update: if isAttendancePerm(resource.data.ownerId, 'edit')
+        && isValidAttendanceRecord(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'userId', 'date', 'createdAt']);
+    }
+
+    function isValidPayrollRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'userId', 'userName', 'roleName', 'month',
+          'daysInMonth', 'presentDays', 'halfDays', 'leaveDays', 'weeklyOffDays',
+          'absentDays', 'paidDays', 'monthlySalaryInr', 'earnedSalaryInr',
+          'incentiveInr', 'deductionInr', 'netPayableInr', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'userId', 'userName', 'roleName', 'month',
+          'daysInMonth', 'presentDays', 'halfDays', 'leaveDays', 'weeklyOffDays',
+          'absentDays', 'paidDays', 'monthlySalaryInr', 'earnedSalaryInr',
+          'incentiveInr', 'deductionInr', 'netPayableInr', 'status',
+          'paymentMode', 'paidDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() > 0 && data.userName.size() <= 120
+        && data.roleName is string && data.roleName.size() > 0 && data.roleName.size() <= 80
+        && data.month is string && data.month.size() == 7
+        && isNonNegNum(data.daysInMonth) && data.daysInMonth <= 31
+        && isNonNegNum(data.presentDays) && data.presentDays <= 31
+        && isNonNegNum(data.halfDays) && data.halfDays <= 31
+        && isNonNegNum(data.leaveDays) && data.leaveDays <= 31
+        && isNonNegNum(data.weeklyOffDays) && data.weeklyOffDays <= 31
+        && isNonNegNum(data.absentDays) && data.absentDays <= 31
+        && isNonNegNum(data.paidDays) && data.paidDays <= 31
+        && isNonNegNum(data.monthlySalaryInr) && data.monthlySalaryInr <= 10000000
+        && isNonNegNum(data.earnedSalaryInr) && data.earnedSalaryInr <= 10000000
+        && isNonNegNum(data.incentiveInr) && data.incentiveInr <= 10000000
+        && isNonNegNum(data.deductionInr) && data.deductionInr <= 10000000
+        && isNonNegNum(data.netPayableInr) && data.netPayableInr <= 10000000
+        && data.status in ['Pending', 'Paid']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('paymentMode' in data) || data.paymentMode in ['Bank Transfer', 'UPI', 'Cash', 'Cheque'])
+        && (!('paidDate' in data) || isStr(data.paidDate, 20))
+        && (!('notes' in data) || isStr(data.notes, 1000));
+    }
+
+    match /payroll_records/{payrollId} {
+      allow get, list: if isAttendancePerm(resource.data.ownerId, 'edit')
+        || isSelfStaffRecord(resource.data.ownerId, resource.data.userId);
+      allow delete: if isAttendancePerm(resource.data.ownerId, 'delete');
+      allow create: if isAttendancePerm(request.resource.data.ownerId, 'create')
+        && isValidPayrollRecord(request.resource.data);
+      allow update: if isAttendancePerm(resource.data.ownerId, 'edit')
+        && isValidPayrollRecord(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'userId', 'month', 'createdAt']);
     }
   }
 }

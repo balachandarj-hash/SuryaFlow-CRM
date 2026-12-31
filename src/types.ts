@@ -711,6 +711,7 @@ export type AppModuleKey =
   | 'receipts'
   | 'invoices'
   | 'purchases'
+  | 'attendance'
   | 'users';
 
 export const ALL_MODULE_KEYS: AppModuleKey[] = [
@@ -720,17 +721,19 @@ export const ALL_MODULE_KEYS: AppModuleKey[] = [
   'receipts',
   'invoices',
   'purchases',
+  'attendance',
   'users',
 ];
 
 export const MODULE_LABELS: Record<AppModuleKey, string> = {
-  pipeline: 'Solar Pipeline',
+  pipeline: 'Leads Pipeline',
   calendar: 'Site Survey Calendar',
   quotations: 'Quotations',
   receipts: 'Payment Receipts',
   invoices: 'Tax Invoices',
   purchases: 'Purchases & Vendors',
-  users: 'User Management',
+  attendance: 'Attendance & Payroll',
+  users: 'Staff Management',
 };
 
 export interface ModulePermission {
@@ -791,6 +794,7 @@ export const FULL_ADMIN_PERMISSIONS: RolePermissions = {
   receipts: fullPerm(),
   invoices: fullPerm(),
   purchases: fullPerm(),
+  attendance: fullPerm(),
   users: fullPerm(),
 };
 
@@ -817,6 +821,7 @@ export const DEFAULT_ROLES: {
       receipts: hiddenPerm(),
       invoices: hiddenPerm(),
       purchases: hiddenPerm(),
+      attendance: { visible: true, read: true, create: false, edit: false, delete: false },
       users: hiddenPerm(),
     },
   },
@@ -831,6 +836,7 @@ export const DEFAULT_ROLES: {
       receipts: { visible: true, read: true, create: true, edit: false, delete: false },
       invoices: hiddenPerm(),
       purchases: hiddenPerm(),
+      attendance: { visible: true, read: true, create: false, edit: false, delete: false },
       users: hiddenPerm(),
     },
   },
@@ -845,6 +851,7 @@ export const DEFAULT_ROLES: {
       receipts: hiddenPerm(),
       invoices: hiddenPerm(),
       purchases: { visible: true, read: true, create: true, edit: true, delete: false },
+      attendance: { visible: true, read: true, create: false, edit: false, delete: false },
       users: hiddenPerm(),
     },
   },
@@ -859,6 +866,7 @@ export const DEFAULT_ROLES: {
       receipts: hiddenPerm(),
       invoices: hiddenPerm(),
       purchases: hiddenPerm(),
+      attendance: { visible: true, read: true, create: false, edit: false, delete: false },
       users: hiddenPerm(),
     },
   },
@@ -948,4 +956,87 @@ export function getContactedToSurveyTatStatus(
     nowMs,
     4 * 60 * 60 * 1000
   );
+}
+
+export type WeekdayName =
+  | 'Sunday'
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday';
+
+export const WEEKDAY_NAMES: WeekdayName[] = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+
+export type AttendanceStatus =
+  | 'Present'
+  | 'Half Day'
+  | 'Absent'
+  | 'Leave'
+  | 'Weekly Off';
+
+export interface StaffProfile {
+  id: string;
+  ownerId: string;
+  userId: string;
+  userName: string;
+  weeklyOffDays: WeekdayName[];
+  monthlySalaryInr: number;
+  bankAccount?: string;
+  upiId?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  ownerId: string;
+  userId: string;
+  userName: string;
+  date: string; // YYYY-MM-DD
+  status: AttendanceStatus;
+  checkIn?: string;
+  checkOut?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PayrollStatus = 'Pending' | 'Paid';
+
+export interface PayrollRecord {
+  id: string;
+  ownerId: string;
+  userId: string;
+  userName: string;
+  roleName: string;
+  month: string; // YYYY-MM
+  daysInMonth: number;
+  presentDays: number;
+  halfDays: number;
+  leaveDays: number;
+  weeklyOffDays: number;
+  absentDays: number;
+  paidDays: number;
+  monthlySalaryInr: number;
+  earnedSalaryInr: number;
+  incentiveInr: number;
+  deductionInr: number;
+  netPayableInr: number;
+  status: PayrollStatus;
+  paymentMode?: 'Bank Transfer' | 'UPI' | 'Cash' | 'Cheque';
+  paidDate?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
 }

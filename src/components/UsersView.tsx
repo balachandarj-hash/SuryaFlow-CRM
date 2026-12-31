@@ -59,6 +59,7 @@ function emptyPermissions(): RolePermissions {
     receipts: mk(),
     invoices: mk(),
     purchases: mk(),
+    attendance: mk(),
     users: mk(),
   };
 }
@@ -270,10 +271,10 @@ export function UsersView({
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-bold text-slate-900">
-            User &amp; Role Management
+            Staff &amp; Role Management
           </h2>
           <p className="text-xs text-slate-500">
-            Add team members, configure editable roles (Telecaller, Field Sales, Technician, Supervisor), show/hide modules, and set Read / Create / Edit / Delete rights
+            Add staff members, configure editable roles (Telecaller, Field Sales, Technician, Supervisor), show/hide modules, and set Read / Create / Edit / Delete rights
           </p>
         </div>
 
@@ -290,7 +291,7 @@ export function UsersView({
               }`}
             >
               <Users className="h-3.5 w-3.5" />
-              Team Users ({users.length})
+              Team Staffs ({users.length})
             </button>
             <button
               type="button"
@@ -328,7 +329,7 @@ export function UsersView({
               className="hidden md:inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-amber-700"
             >
               <Plus className="h-4 w-4" />
-              Add User
+              Add Staff
             </button>
           )}
           {subTab === 'roles' && canCreate && (
