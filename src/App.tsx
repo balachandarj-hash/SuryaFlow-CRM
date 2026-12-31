@@ -1530,14 +1530,86 @@ export default function App() {
     if (!activeUser) throw new Error('Sign in with Google to save payment receipts.');
     const now = new Date().toISOString();
 
+    const optionalStrKeys = new Set([
+      'leadId',
+      'customerEmail',
+      'customerAddress',
+      'transactionRef',
+      'notes',
+      'sentAt',
+      'sentVia',
+    ]);
+    const numericKeys = new Set([
+      'amountInr',
+      'quoteTotalInr',
+      'previouslyPaidInr',
+      'balanceAfterPaymentInr',
+    ]);
+
     const cleanPayload: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(data)) {
-      if (v !== undefined) cleanPayload[k] = v;
+      if (v === undefined || v === null) continue;
+      if (optionalStrKeys.has(k) && typeof v === 'string' && v.trim() === '') {
+        continue;
+      }
+      if (numericKeys.has(k)) {
+        const num = Number(v);
+        cleanPayload[k] = Number.isFinite(num) && num >= 0 ? num : 0;
+        continue;
+      }
+      cleanPayload[k] = v;
     }
 
+    cleanPayload.receiptNumber =
+      (typeof cleanPayload.receiptNumber === 'string'
+        ? cleanPayload.receiptNumber.trim().slice(0, 40)
+        : '') || `REC-${Date.now().toString().slice(-6)}`;
+    cleanPayload.quotationId =
+      (typeof cleanPayload.quotationId === 'string'
+        ? cleanPayload.quotationId.trim().slice(0, 128)
+        : '') || 'manual';
+    cleanPayload.quoteNumber =
+      (typeof cleanPayload.quoteNumber === 'string'
+        ? cleanPayload.quoteNumber.trim().slice(0, 40)
+        : '') || 'QT';
+    cleanPayload.customerName =
+      (typeof cleanPayload.customerName === 'string'
+        ? cleanPayload.customerName.trim().slice(0, 120)
+        : '') || 'Customer';
+    cleanPayload.customerPhone =
+      (typeof cleanPayload.customerPhone === 'string'
+        ? cleanPayload.customerPhone.trim().slice(0, 20)
+        : '') || 'N/A';
+    cleanPayload.paymentDate =
+      (typeof cleanPayload.paymentDate === 'string'
+        ? cleanPayload.paymentDate.trim().slice(0, 20)
+        : '') || now.slice(0, 10);
+
+    const maxLengths: Record<string, number> = {
+      leadId: 128,
+      customerEmail: 160,
+      customerAddress: 300,
+      transactionRef: 120,
+      notes: 1000,
+      sentAt: 40,
+      sentVia: 40,
+    };
+    for (const [k, max] of Object.entries(maxLengths)) {
+      if (typeof cleanPayload[k] === 'string') {
+        const trimmed = (cleanPayload[k] as string).trim().slice(0, max);
+        if (optionalStrKeys.has(k) && !trimmed) {
+          delete cleanPayload[k];
+        } else {
+          cleanPayload[k] = trimmed;
+        }
+      }
+    }
+
+    let savedId = existingId;
     try {
-      let savedId = existingId;
       if (existingId) {
+        delete cleanPayload.ownerId;
+        delete cleanPayload.createdAt;
         await updateDoc(doc(db, 'payment_receipts', existingId), {
           ...cleanPayload,
           updatedAt: now,
@@ -1551,8 +1623,16 @@ export default function App() {
         });
         savedId = docRef.id;
       }
+    } catch (err) {
+      setAuthError(
+        `[receipt-save] ${err instanceof Error ? err.message : String(err)}`
+      );
+      handleFirestoreError(err, OperationType.WRITE, 'payment_receipts');
+      return;
+    }
 
-      if (data.leadId) {
+    if (data.leadId) {
+      try {
         const otherReceipts = receipts.filter(
           (r) => r.leadId === data.leadId && r.id !== savedId
         );
@@ -1573,32 +1653,51 @@ export default function App() {
           .filter((r) => r.paymentType === 'Final Payment')
           .reduce((s, r) => s + (r.amountInr || 0), 0);
         await updateDoc(doc(db, 'leads', data.leadId), {
-          advancePaidInr,
-          finalPaymentInr,
+          advancePaidInr: Math.max(0, advancePaidInr),
+          finalPaymentInr: Math.max(0, finalPaymentInr),
           updatedAt: now,
         });
+      } catch (err) {
+        console.warn('[receipt-lead-sync] Could not update lead totals:', err);
       }
+    }
 
-      // Auto-create Draft Tax Invoice once 100% of Accepted Quote value is received
-      const linkedQuote = quotations.find((q) => q.id === data.quotationId);
-      const quoteReceipts = receipts.filter(
-        (r) => r.quotationId === data.quotationId && r.id !== savedId
-      );
-      const totalPaidForQuote =
-        quoteReceipts.reduce((s, r) => s + (r.amountInr || 0), 0) +
-        (Number(data.amountInr) || 0);
-      const alreadyHasInvoice = invoices.some(
-        (inv) => inv.quotationId === data.quotationId
-      );
-      if (
-        linkedQuote &&
-        linkedQuote.status === 'Accepted' &&
-        linkedQuote.totalAmountInr > 0 &&
-        totalPaidForQuote >= linkedQuote.totalAmountInr &&
-        !alreadyHasInvoice
-      ) {
+    // Auto-create Draft Tax Invoice once 100% of Accepted Quote value is received
+    const linkedQuote = quotations.find((q) => q.id === data.quotationId);
+    const quoteReceipts = receipts.filter(
+      (r) => r.quotationId === data.quotationId && r.id !== savedId
+    );
+    const totalPaidForQuote =
+      quoteReceipts.reduce((s, r) => s + (r.amountInr || 0), 0) +
+      (Number(data.amountInr) || 0);
+    const alreadyHasInvoice = invoices.some(
+      (inv) => inv.quotationId === data.quotationId
+    );
+    if (
+      linkedQuote &&
+      linkedQuote.status === 'Accepted' &&
+      linkedQuote.totalAmountInr > 0 &&
+      totalPaidForQuote >= linkedQuote.totalAmountInr &&
+      !alreadyHasInvoice
+    ) {
+      try {
         const clampStr = (v: unknown, max: number) =>
           typeof v === 'string' ? v.trim().slice(0, max) : '';
+        const draftItems =
+          Array.isArray(linkedQuote.items) && linkedQuote.items.length > 0
+            ? linkedQuote.items.slice(0, 15)
+            : [
+                {
+                  description: 'Solar PV System',
+                  hsnSac: '85414300',
+                  quantity: 1,
+                  unit: 'Set',
+                  rateInr: Math.max(0, Number(linkedQuote.subtotalInr) || 0),
+                  gstRate: 12,
+                  gstAmountInr: Math.max(0, Number(linkedQuote.gstTotalInr) || 0),
+                  totalInr: Math.max(0, Number(linkedQuote.totalAmountInr) || 0),
+                },
+              ];
         const draftPayload: Record<string, unknown> = {
           ownerId: workspaceOwnerId || activeUser.uid,
           invoiceNumber: nextInvoiceNumber.slice(0, 40),
@@ -1606,11 +1705,12 @@ export default function App() {
           quoteNumber: (linkedQuote.quoteNumber || 'QT').slice(0, 40),
           customerName: clampStr(linkedQuote.customerName, 120) || 'Customer',
           customerPhone: clampStr(linkedQuote.customerPhone, 20) || 'N/A',
-          invoiceDate: clampStr(data.paymentDate, 20) || new Date().toISOString().slice(0, 10),
+          invoiceDate:
+            clampStr(data.paymentDate, 20) || new Date().toISOString().slice(0, 10),
           status: 'Draft',
           panelSerialNumbers: [],
           inverterSerialNumber: '',
-          items: (linkedQuote.items || []).slice(0, 15),
+          items: draftItems,
           subtotalInr: Math.max(0, Number(linkedQuote.subtotalInr) || 0),
           gstTotalInr: Math.max(0, Number(linkedQuote.gstTotalInr) || 0),
           totalAmountInr: Math.max(0, Number(linkedQuote.totalAmountInr) || 0),
@@ -1665,12 +1765,9 @@ export default function App() {
           }
         }
         await addDoc(collection(db, 'invoices'), draftPayload);
+      } catch (err) {
+        console.warn('[receipt-draft-invoice] Could not auto-create draft invoice:', err);
       }
-    } catch (err) {
-      setAuthError(
-        `[receipt-save] ${err instanceof Error ? err.message : String(err)}`
-      );
-      handleFirestoreError(err, OperationType.WRITE, 'payment_receipts');
     }
   };
 
