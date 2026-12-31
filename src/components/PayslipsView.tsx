@@ -5,7 +5,6 @@ import {
   Download,
   FileText,
   IndianRupee,
-  ShieldCheck,
   Users,
 } from 'lucide-react';
 import {
@@ -118,16 +117,10 @@ export function downloadPayslipPdf(
       <tr><td>Earned Salary (Pro-rata Paid Days)</td><td class="amt">${formatInr(pr.earnedSalaryInr)}</td></tr>
       <tr><td>Bonus / Solar Incentives</td><td class="amt">${formatInr(pr.incentiveInr)}</td></tr>
       <tr><td><strong>Gross Earnings</strong></td><td class="amt"><strong>${formatInr(grossEarnings)}</strong></td></tr>
-      <tr><td>Provident Fund (PF) <span class="muted">— No PF Deducted</span></td><td class="amt">₹0</td></tr>
-      <tr><td>Medical Insurance / ESIC <span class="muted">— No Medical Insurance Deducted</span></td><td class="amt">₹0</td></tr>
       <tr><td>Advances / Other Deductions</td><td class="amt">- ${formatInr(totalDeductions)}</td></tr>
       <tr class="total"><td>Net Payable Salary</td><td class="amt">${formatInr(pr.netPayableInr)}</td></tr>
     </tbody>
   </table>
-
-  <div class="note">
-    <strong>Deduction Policy:</strong> No Provident Fund (PF) or Medical Insurance is deducted from employee salary. This is a system-generated payslip.
-  </div>
 
   <script>window.onload = () => window.print();</script>
 </body>
@@ -203,10 +196,6 @@ export function PayslipsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            No PF or Medical Insurance Deducted
-          </span>
           {canViewAll && onOpenPayrollRun && (
             <button
               type="button"
@@ -327,7 +316,7 @@ export function PayslipsView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-4">
+                <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-xs">
                   <div>
                     <div className="text-[10px] text-slate-500">Paid Days</div>
                     <div className="font-bold text-slate-900">
@@ -341,11 +330,7 @@ export function PayslipsView({
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-500">PF / Medical Ins.</div>
-                    <div className="font-bold text-emerald-700">₹0 (Nil)</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500">Other Deductions</div>
+                    <div className="text-[10px] text-slate-500">Deductions</div>
                     <div className="font-bold text-rose-600">
                       {formatInr(pr.deductionInr || 0)}
                     </div>
