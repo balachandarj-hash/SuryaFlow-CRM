@@ -1006,6 +1006,21 @@ export interface StaffProfile {
   updatedAt: string;
 }
 
+export interface GpsLocation {
+  lat: number;
+  lng: number;
+  accuracyMeters?: number;
+}
+
+export function isFieldGpsRequiredRole(roleName?: string): boolean {
+  const normalized = (roleName || '').trim().toLowerCase();
+  return (
+    normalized === 'field supervisor' ||
+    normalized === 'field technician' ||
+    normalized === 'field sales executive'
+  );
+}
+
 export interface AttendanceRecord {
   id: string;
   ownerId: string;
@@ -1015,6 +1030,8 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   checkIn?: string;
   checkOut?: string;
+  checkInLocation?: GpsLocation;
+  checkOutLocation?: GpsLocation;
   notes?: string;
   createdAt: string;
   updatedAt: string;

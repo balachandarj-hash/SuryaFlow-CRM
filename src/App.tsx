@@ -47,6 +47,7 @@ import {
   DEFAULT_PIPELINE_STAGES,
   DEFAULT_ROLES,
   FULL_ADMIN_PERMISSIONS,
+  GpsLocation,
   Invoice,
   MaterialPurchase,
   MiscExpense,
@@ -144,6 +145,7 @@ export default function App() {
   const [workspaceOwnerId, setWorkspaceOwnerId] = useState<string | null>(null);
   const [memberAccess, setMemberAccess] = useState<{
     ownerId: string;
+    teamUserId?: string;
     roleId: string;
     roleName: string;
     name: string;
@@ -2001,6 +2003,8 @@ export default function App() {
       status: AttendanceStatus;
       checkIn?: string;
       checkOut?: string;
+      checkInLocation?: GpsLocation;
+      checkOutLocation?: GpsLocation;
       notes?: string;
     }
   ) => {
@@ -2023,6 +2027,26 @@ export default function App() {
     };
     if (data.checkIn?.trim()) payload.checkIn = data.checkIn.trim().slice(0, 20);
     if (data.checkOut?.trim()) payload.checkOut = data.checkOut.trim().slice(0, 20);
+    const inLoc = data.checkInLocation || existing?.checkInLocation;
+    const outLoc = data.checkOutLocation || existing?.checkOutLocation;
+    if (inLoc) {
+      payload.checkInLocation = {
+        lat: Number(inLoc.lat),
+        lng: Number(inLoc.lng),
+        ...(typeof inLoc.accuracyMeters === 'number'
+          ? { accuracyMeters: Math.max(0, Math.round(inLoc.accuracyMeters)) }
+          : {}),
+      };
+    }
+    if (outLoc) {
+      payload.checkOutLocation = {
+        lat: Number(outLoc.lat),
+        lng: Number(outLoc.lng),
+        ...(typeof outLoc.accuracyMeters === 'number'
+          ? { accuracyMeters: Math.max(0, Math.round(outLoc.accuracyMeters)) }
+          : {}),
+      };
+    }
     if (data.notes?.trim()) payload.notes = data.notes.trim().slice(0, 500);
     try {
       await setDoc(doc(db, 'attendance_records', existing?.id || docId), payload);
@@ -2849,6 +2873,28 @@ export default function App() {
             purchases={purchases}
             expenses={miscExpenses}
             payrollRecords={payrollRecords}
+            attendanceRecords={attendanceRecords}
+            currentStaff={
+              teamUsers.find(
+                (u) =>
+                  (memberAccess?.teamUserId && u.id === memberAccess.teamUserId) ||
+                  (user?.email && u.email.toLowerCase() === user.email.toLowerCase())
+              ) ||
+              (user
+                ? {
+                    id: memberAccess?.teamUserId || user.uid,
+                    ownerId: workspaceOwnerId || user.uid,
+                    name: memberAccess?.name || user.displayName || user.email || 'Admin',
+                    email: user.email || '',
+                    roleId: memberAccess?.roleId || 'admin',
+                    roleName: previewRole?.name || memberAccess?.roleName || 'Administrator',
+                    active: true,
+                    createdAt: '',
+                    updatedAt: '',
+                  }
+                : null)
+            }
+            onSaveAttendance={handleSaveAttendance}
             vendors={vendors}
             teamUsers={teamUsers}
             canEditLeads={effectivePermissions.pipeline.edit}

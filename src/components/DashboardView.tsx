@@ -22,8 +22,14 @@ import {
   Download,
   FileSpreadsheet,
   Printer,
+  MapPin,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 import {
+  AttendanceRecord,
+  AttendanceStatus,
+  GpsLocation,
   Invoice,
   MaterialPurchase,
   MiscExpense,
@@ -41,6 +47,7 @@ import {
   formatInr,
   getContactedToSurveyTatStatus,
   getNewLeadTatStatus,
+  isFieldGpsRequiredRole,
 } from '../types';
 
 interface DashboardViewProps {
@@ -53,6 +60,20 @@ interface DashboardViewProps {
   purchases: MaterialPurchase[];
   expenses?: MiscExpense[];
   payrollRecords?: PayrollRecord[];
+  attendanceRecords?: AttendanceRecord[];
+  currentStaff?: TeamUser | null;
+  onSaveAttendance?: (
+    staff: TeamUser,
+    date: string,
+    data: {
+      status: AttendanceStatus;
+      checkIn?: string;
+      checkOut?: string;
+      checkInLocation?: GpsLocation;
+      checkOutLocation?: GpsLocation;
+      notes?: string;
+    }
+  ) => Promise<void>;
   vendors: Vendor[];
   teamUsers: TeamUser[];
   canEditLeads?: boolean;
@@ -171,6 +192,9 @@ export function DashboardView({
   purchases,
   expenses = [],
   payrollRecords = [],
+  attendanceRecords = [],
+  currentStaff = null,
+  onSaveAttendance,
   vendors,
   teamUsers,
   canEditLeads = false,
@@ -189,6 +213,91 @@ export function DashboardView({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
   const [gstTab, setGstTab] = useState<'output' | 'input'>('output');
+  const [punchBusy, setPunchBusy] = useState<'in' | 'out' | null>(null);
+  const [punchError, setPunchError] = useState('');
+
+  const todayIso = useMemo(() => {
+    const d = new Date(nowMs);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+  }, [nowMs]);
+
+  const todayAttendance = useMemo(() => {
+    if (!currentStaff) return undefined;
+    return attendanceRecords.find(
+      (r) => r.userId === currentStaff.id && r.date === todayIso
+    );
+  }, [attendanceRecords, currentStaff, todayIso]);
+
+  const gpsRequired = isFieldGpsRequiredRole(currentStaff?.roleName);
+
+  const captureGpsLocation = (): Promise<GpsLocation> =>
+    new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error('GPS / Geolocation is not supported on this browser.'));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          resolve({
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            accuracyMeters: Math.round(pos.coords.accuracy || 0),
+          });
+        },
+        (err) => {
+          reject(
+            new Error(
+              err.code === 1
+                ? 'Location permission denied. Field roles must allow GPS location to Punch In/Out.'
+                : 'Unable to fetch GPS location. Please enable location services and retry.'
+            )
+          );
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    });
+
+  const handlePunch = async (type: 'in' | 'out') => {
+    if (!currentStaff || !onSaveAttendance) return;
+    setPunchError('');
+    setPunchBusy(type);
+    try {
+      let loc: GpsLocation | undefined;
+      if (gpsRequired) {
+        loc = await captureGpsLocation();
+      }
+      const d = new Date();
+      const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(
+        d.getMinutes()
+      ).padStart(2, '0')}`;
+
+      if (type === 'in') {
+        await onSaveAttendance(currentStaff, todayIso, {
+          status: 'Present',
+          checkIn: timeStr,
+          checkOut: todayAttendance?.checkOut,
+          checkInLocation: loc,
+          notes: todayAttendance?.notes,
+        });
+      } else {
+        await onSaveAttendance(currentStaff, todayIso, {
+          status: todayAttendance?.status || 'Present',
+          checkIn: todayAttendance?.checkIn || timeStr,
+          checkOut: timeStr,
+          checkOutLocation: loc,
+          notes: todayAttendance?.notes,
+        });
+      }
+    } catch (err) {
+      setPunchError(
+        err instanceof Error ? err.message : 'Failed to record attendance.'
+      );
+    } finally {
+      setPunchBusy(null);
+    }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => setBarsMounted(true), 60);
@@ -757,6 +866,114 @@ export function DashboardView({
           </div>
         </div>
       </div>
+
+      {/* Today's Attendance — Punch In / Punch Out */}
+      {currentStaff && onSaveAttendance && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-amber-600" />
+                  Today&apos;s Attendance ({todayIso})
+                </h3>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                  {currentStaff.name} · {currentStaff.roleName}
+                </span>
+                {gpsRequired && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                    <MapPin className="h-3 w-3" />
+                    GPS Location Required
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                <span>
+                  Punch In:{' '}
+                  <strong className="text-slate-900">
+                    {todayAttendance?.checkIn || 'Not marked'}
+                  </strong>
+                  {todayAttendance?.checkInLocation && (
+                    <a
+                      href={`https://maps.google.com/?q=${todayAttendance.checkInLocation.lat},${todayAttendance.checkInLocation.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-700 hover:underline"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      {todayAttendance.checkInLocation.lat.toFixed(4)},{' '}
+                      {todayAttendance.checkInLocation.lng.toFixed(4)}
+                    </a>
+                  )}
+                </span>
+                <span>
+                  Punch Out:{' '}
+                  <strong className="text-slate-900">
+                    {todayAttendance?.checkOut || '—'}
+                  </strong>
+                  {todayAttendance?.checkOutLocation && (
+                    <a
+                      href={`https://maps.google.com/?q=${todayAttendance.checkOutLocation.lat},${todayAttendance.checkOutLocation.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-700 hover:underline"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      {todayAttendance.checkOutLocation.lat.toFixed(4)},{' '}
+                      {todayAttendance.checkOutLocation.lng.toFixed(4)}
+                    </a>
+                  )}
+                </span>
+              </div>
+
+              {punchError && (
+                <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700">
+                  {punchError}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={punchBusy !== null || Boolean(todayAttendance?.checkIn)}
+                onClick={() => handlePunch('in')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <LogIn className="h-4 w-4" />
+                {punchBusy === 'in'
+                  ? gpsRequired
+                    ? 'Capturing GPS...'
+                    : 'Punching In...'
+                  : todayAttendance?.checkIn
+                  ? `Punched In (${todayAttendance.checkIn})`
+                  : 'Punch In'}
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  punchBusy !== null ||
+                  !todayAttendance?.checkIn ||
+                  Boolean(todayAttendance?.checkOut)
+                }
+                onClick={() => handlePunch('out')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-slate-800 disabled:opacity-50"
+              >
+                <LogOut className="h-4 w-4" />
+                {punchBusy === 'out'
+                  ? gpsRequired
+                    ? 'Capturing GPS...'
+                    : 'Punching Out...'
+                  : todayAttendance?.checkOut
+                  ? `Punched Out (${todayAttendance.checkOut})`
+                  : 'Punch Out'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Primary KPI Grid (Animated Count-Up) */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">

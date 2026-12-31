@@ -14,10 +14,12 @@ import {
   UserCheck,
   Users,
   Wallet,
+  MapPin,
 } from 'lucide-react';
 import {
   AttendanceRecord,
   AttendanceStatus,
+  GpsLocation,
   PayrollRecord,
   StaffProfile,
   TeamUser,
@@ -50,6 +52,8 @@ interface AttendanceViewProps {
       status: AttendanceStatus;
       checkIn?: string;
       checkOut?: string;
+      checkInLocation?: GpsLocation;
+      checkOutLocation?: GpsLocation;
       notes?: string;
     }
   ) => Promise<void>;
@@ -758,6 +762,33 @@ export function AttendanceView({
                       </button>
                     )}
                   </div>
+
+                  {(rec?.checkInLocation || rec?.checkOutLocation) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-blue-700">
+                      {rec.checkInLocation && (
+                        <a
+                          href={`https://maps.google.com/?q=${rec.checkInLocation.lat},${rec.checkInLocation.lng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-medium hover:underline"
+                        >
+                          <MapPin className="h-3 w-3" />
+                          In GPS: {rec.checkInLocation.lat.toFixed(4)}, {rec.checkInLocation.lng.toFixed(4)}
+                        </a>
+                      )}
+                      {rec.checkOutLocation && (
+                        <a
+                          href={`https://maps.google.com/?q=${rec.checkOutLocation.lat},${rec.checkOutLocation.lng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-medium hover:underline"
+                        >
+                          <MapPin className="h-3 w-3" />
+                          Out GPS: {rec.checkOutLocation.lat.toFixed(4)}, {rec.checkOutLocation.lng.toFixed(4)}
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
