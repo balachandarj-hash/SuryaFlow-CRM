@@ -42,11 +42,11 @@ export function SignInScreen({
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
         {/* Brand Header */}
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 rounded-2xl bg-white px-5 py-3 shadow-md shadow-slate-200/70 border border-slate-100">
+          <div className="mb-3 rounded-2xl bg-white px-6 py-3.5 shadow-md shadow-slate-200/70 border border-slate-100">
             <img
               src="/rgp-solar-crm-logo.png"
-              alt="RGP Solar CRM — Solar Business Management Platform"
-              className="h-16 w-auto object-contain"
+              alt="RGP Solar CRM"
+              className="h-20 w-auto object-contain"
             />
           </div>
           <p className="text-xs font-medium text-slate-500">

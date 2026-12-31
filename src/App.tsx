@@ -1896,7 +1896,7 @@ export default function App() {
         <img
           src="/rgp-solar-crm-logo.png"
           alt="RGP Solar CRM"
-          className="h-14 w-auto object-contain animate-pulse"
+          className="h-16 w-auto object-contain animate-pulse"
         />
         <p className="mt-3 text-xs font-medium text-slate-500">
           Loading RGP Solar CRM...
@@ -1946,12 +1946,12 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 pb-24 md:pb-6">
       {/* Native Mobile Top App Bar (< md) */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md md:hidden pt-[env(safe-area-inset-top)]">
-        <div className="flex h-14 items-center justify-between px-4">
+        <div className="flex h-16 items-center justify-between px-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/rgp-solar-crm-logo.png"
               alt="RGP Solar CRM"
-              className="h-8 w-auto shrink-0 object-contain"
+              className="h-10 w-auto shrink-0 object-contain"
             />
             <div className="min-w-0 border-l border-slate-200 pl-2.5">
               <h1 className="truncate text-sm font-bold leading-tight text-slate-900">
@@ -2094,7 +2094,7 @@ export default function App() {
 
       {/* Desktop Website Top Navigation (md+) */}
       <header className="sticky top-0 z-30 hidden border-b border-slate-200 bg-white/95 backdrop-blur-md md:block">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-6 px-6 py-3">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-6 px-6 py-2.5">
           <div className="flex items-center gap-8">
             <button
               type="button"
@@ -2108,7 +2108,7 @@ export default function App() {
               <img
                 src="/rgp-solar-crm-logo.png"
                 alt="RGP Solar CRM"
-                className="h-10 w-auto object-contain"
+                className="h-12 w-auto object-contain"
               />
             </button>
 
