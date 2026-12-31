@@ -1094,6 +1094,42 @@ export const DEFAULT_2027_HOLIDAYS: Array<{ date: string; name: string }> = [
   { date: '2027-12-25', name: 'Christmas' },
 ];
 
+export type LeaveRequestStatus = 'Pending' | 'Approved' | 'Rejected';
+
+export const LEAVE_AUTO_APPROVE_DAYS = 3;
+
+export interface LeaveRequest {
+  id: string;
+  ownerId: string;
+  userId: string;
+  userName: string;
+  roleName: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  daysCount: number;
+  isPaidLeave: boolean;
+  paidDaysUsed: number;
+  reason: string;
+  status: LeaveRequestStatus;
+  autoApproveAt: string; // ISO timestamp (createdAt + 3 days)
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNotes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function isLeaveAutoApproved(
+  req: Pick<LeaveRequest, 'status' | 'createdAt' | 'autoApproveAt'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (req.status !== 'Pending') return false;
+  const deadlineMs = req.autoApproveAt
+    ? new Date(req.autoApproveAt).getTime()
+    : new Date(req.createdAt).getTime() + LEAVE_AUTO_APPROVE_DAYS * 24 * 60 * 60 * 1000;
+  return Number.isFinite(deadlineMs) && nowMs >= deadlineMs;
+}
+
 export type ExpenseCategory =
   | 'Civil Work'
   | 'Travel Expenses'

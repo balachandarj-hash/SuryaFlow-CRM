@@ -51,6 +51,8 @@ import {
   FULL_ADMIN_PERMISSIONS,
   GpsLocation,
   Invoice,
+  LEAVE_AUTO_APPROVE_DAYS,
+  LeaveRequest,
   MaterialPurchase,
   MiscExpense,
   PaymentReceipt,
@@ -63,6 +65,8 @@ import {
   SolarLead,
   StaffProfile,
   StageColor,
+  WEEKDAY_NAMES,
+  isLeaveAutoApproved,
   TeamUser,
   UserRole,
   Vendor,
@@ -144,6 +148,8 @@ export default function App() {
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
   const [miscExpenses, setMiscExpenses] = useState<MiscExpense[]>([]);
   const [holidays, setHolidays] = useState<CompanyHoliday[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const autoApprovedLeaveIdsRef = useRef<Set<string>>(new Set());
   const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
   const [workspaceOwnerId, setWorkspaceOwnerId] = useState<string | null>(null);
   const [memberAccess, setMemberAccess] = useState<{
@@ -204,6 +210,7 @@ export default function App() {
     let unsubPayroll: (() => void) | null = null;
     let unsubExpenses: (() => void) | null = null;
     let unsubHolidays: (() => void) | null = null;
+    let unsubLeaveRequests: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
       unsubStages?.();
@@ -221,6 +228,7 @@ export default function App() {
       unsubPayroll?.();
       unsubExpenses?.();
       unsubHolidays?.();
+      unsubLeaveRequests?.();
       unsubStages = null;
       unsubLeads = null;
       unsubSurveys = null;
@@ -236,6 +244,7 @@ export default function App() {
       unsubPayroll = null;
       unsubExpenses = null;
       unsubHolidays = null;
+      unsubLeaveRequests = null;
 
       setUser(currentUser);
 
@@ -258,6 +267,7 @@ export default function App() {
         setPayrollRecords([]);
         setMiscExpenses([]);
         setHolidays([]);
+        setLeaveRequests([]);
         setPreviewRoleId(null);
         setSeededUserId(null);
         setSeededRolesUserId(null);
@@ -732,6 +742,34 @@ export default function App() {
           handleFirestoreError(err, OperationType.LIST, 'company_holidays');
         }
       );
+
+      const leaveQ =
+        isNonAdminMember && resolvedMember?.teamUserId
+          ? query(
+              collection(db, 'leave_requests'),
+              where('ownerId', '==', targetOwnerId),
+              where('userId', '==', resolvedMember.teamUserId)
+            )
+          : query(
+              collection(db, 'leave_requests'),
+              where('ownerId', '==', targetOwnerId)
+            );
+
+      unsubLeaveRequests = onSnapshot(
+        leaveQ,
+        (snap) => {
+          const loaded = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<LeaveRequest, 'id'>),
+          }));
+          loaded.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          setLeaveRequests(loaded);
+        },
+        (err) => {
+          setAuthError(`[leave-requests-list] ${err.message}`);
+          handleFirestoreError(err, OperationType.LIST, 'leave_requests');
+        }
+      );
     });
 
     return () => {
@@ -751,6 +789,7 @@ export default function App() {
       unsubPayroll?.();
       unsubExpenses?.();
       unsubHolidays?.();
+      unsubLeaveRequests?.();
     };
   }, [seededUserId, seededRolesUserId, seededHolidaysUserId]);
 
@@ -1699,6 +1738,20 @@ export default function App() {
       'sentVia',
     ]);
 
+    const numericKeys = new Set([
+      'capacityKw',
+      'panelCapacityWp',
+      'numberOfPanels',
+      'inverterCapacityKw',
+      'earthingRodsCount',
+      'panelWarrantyYears',
+      'inverterWarrantyYears',
+      'subtotalInr',
+      'gstTotalInr',
+      'totalAmountInr',
+      'totalPaidInr',
+    ]);
+
     const cleanPayload: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(data)) {
       if (v === undefined || v === null) continue;
@@ -1711,22 +1764,59 @@ export default function App() {
       if (optionalStrKeys.has(k) && typeof v === 'string' && v.trim() === '') {
         continue;
       }
-      if (typeof v === 'number' && (!Number.isFinite(v) || v < 0)) {
-        cleanPayload[k] = 0;
+      if (numericKeys.has(k)) {
+        const num = Number(v);
+        if (Number.isFinite(num) && num >= 0) {
+          cleanPayload[k] = num;
+        } else if (
+          k === 'subtotalInr' ||
+          k === 'gstTotalInr' ||
+          k === 'totalAmountInr' ||
+          k === 'totalPaidInr'
+        ) {
+          cleanPayload[k] = 0;
+        }
         continue;
       }
       cleanPayload[k] = v;
     }
 
-    if (typeof cleanPayload.customerName === 'string') {
-      cleanPayload.customerName = cleanPayload.customerName.trim().slice(0, 120);
+    cleanPayload.customerName =
+      (typeof cleanPayload.customerName === 'string'
+        ? cleanPayload.customerName.trim().slice(0, 120)
+        : '') || 'Customer';
+    cleanPayload.customerPhone =
+      (typeof cleanPayload.customerPhone === 'string'
+        ? cleanPayload.customerPhone.trim().slice(0, 20)
+        : '') || 'N/A';
+    cleanPayload.invoiceNumber =
+      (typeof cleanPayload.invoiceNumber === 'string'
+        ? cleanPayload.invoiceNumber.trim().slice(0, 40)
+        : '') || `INV-${Date.now().toString().slice(-6)}`;
+    cleanPayload.quoteNumber =
+      (typeof cleanPayload.quoteNumber === 'string'
+        ? cleanPayload.quoteNumber.trim().slice(0, 40)
+        : '') || 'QT';
+    cleanPayload.quotationId =
+      (typeof cleanPayload.quotationId === 'string'
+        ? cleanPayload.quotationId.trim().slice(0, 128)
+        : '') || 'manual';
+    cleanPayload.invoiceDate =
+      (typeof cleanPayload.invoiceDate === 'string'
+        ? cleanPayload.invoiceDate.trim().slice(0, 20)
+        : '') || now.slice(0, 10);
+    if (
+      cleanPayload.status !== 'Draft' &&
+      cleanPayload.status !== 'Issued' &&
+      cleanPayload.status !== 'Sent'
+    ) {
+      cleanPayload.status = 'Draft';
     }
-    if (typeof cleanPayload.customerName === 'string') {
-      cleanPayload.customerName = cleanPayload.customerName.trim().slice(0, 120) || 'Customer';
-    }
-    if (typeof cleanPayload.customerPhone === 'string') {
-      cleanPayload.customerPhone = cleanPayload.customerPhone.trim().slice(0, 20) || 'N/A';
-    }
+    cleanPayload.subtotalInr = Number(cleanPayload.subtotalInr) || 0;
+    cleanPayload.gstTotalInr = Number(cleanPayload.gstTotalInr) || 0;
+    cleanPayload.totalAmountInr = Number(cleanPayload.totalAmountInr) || 0;
+    cleanPayload.totalPaidInr = Number(cleanPayload.totalPaidInr) || 0;
+
     const maxLengths: Record<string, number> = {
       invoiceNumber: 40,
       quotationId: 128,
@@ -1766,12 +1856,31 @@ export default function App() {
         }
       }
     }
-    if (Array.isArray(cleanPayload.items)) {
-      cleanPayload.items = cleanPayload.items.slice(0, 15);
-    }
-    if (Array.isArray(cleanPayload.panelSerialNumbers)) {
-      cleanPayload.panelSerialNumbers = cleanPayload.panelSerialNumbers.slice(0, 200);
-    }
+    cleanPayload.inverterSerialNumber =
+      typeof cleanPayload.inverterSerialNumber === 'string'
+        ? cleanPayload.inverterSerialNumber.trim().slice(0, 200)
+        : '';
+    cleanPayload.panelSerialNumbers = Array.isArray(cleanPayload.panelSerialNumbers)
+      ? cleanPayload.panelSerialNumbers
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .slice(0, 200)
+      : [];
+    cleanPayload.items =
+      Array.isArray(cleanPayload.items) && cleanPayload.items.length > 0
+        ? cleanPayload.items.slice(0, 15)
+        : [
+            {
+              description: 'Solar PV System',
+              hsnSac: '85414300',
+              quantity: 1,
+              unit: 'Set',
+              rateInr: cleanPayload.subtotalInr,
+              gstRate: 12,
+              gstAmountInr: cleanPayload.gstTotalInr,
+              totalInr: cleanPayload.totalAmountInr,
+            },
+          ];
 
     try {
       if (existingId) {
@@ -2207,6 +2316,201 @@ export default function App() {
       throw err;
     }
   };
+
+  const isLeaveApprover =
+    !memberAccess ||
+    (memberAccess.roleName.trim().toLowerCase() === 'administrator' &&
+      (roles.find((r) => r.id === memberAccess.roleId)?.permissions?.attendance
+        ?.edit ??
+        true));
+
+  const resolvedCurrentStaff: TeamUser | null =
+    teamUsers.find(
+      (u) =>
+        (memberAccess?.teamUserId && u.id === memberAccess.teamUserId) ||
+        (user?.email && u.email.toLowerCase() === user.email.toLowerCase())
+    ) ||
+    (user
+      ? {
+          id: memberAccess?.teamUserId || user.uid,
+          ownerId: workspaceOwnerId || user.uid,
+          name: memberAccess?.name || user.displayName || user.email || 'Admin',
+          email: user.email || '',
+          roleId: memberAccess?.roleId || 'admin',
+          roleName: memberAccess?.roleName || 'Administrator',
+          active: true,
+          createdAt: '',
+          updatedAt: '',
+        }
+      : null);
+
+  const handleApplyLeave = async (
+    data: Omit<
+      LeaveRequest,
+      | 'id'
+      | 'ownerId'
+      | 'status'
+      | 'autoApproveAt'
+      | 'reviewedBy'
+      | 'reviewedAt'
+      | 'reviewNotes'
+      | 'createdAt'
+      | 'updatedAt'
+    >
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in to apply for leave.');
+    const ownerId = workspaceOwnerId || activeUser.uid;
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    const autoApproveAt = new Date(
+      nowMs + LEAVE_AUTO_APPROVE_DAYS * 24 * 60 * 60 * 1000
+    ).toISOString();
+    const docId = `${ownerId}_${data.userId}_${data.startDate}_${nowMs}`;
+    const payload: Record<string, unknown> = {
+      ownerId,
+      userId: data.userId,
+      userName: data.userName.slice(0, 120),
+      roleName: data.roleName.slice(0, 80),
+      startDate: data.startDate.slice(0, 10),
+      endDate: data.endDate.slice(0, 10),
+      daysCount: Math.max(1, Math.min(31, Number(data.daysCount) || 1)),
+      isPaidLeave: Boolean(data.isPaidLeave),
+      paidDaysUsed: Math.max(
+        0,
+        Math.min(
+          Math.max(1, Math.min(31, Number(data.daysCount) || 1)),
+          Number(data.paidDaysUsed) || 0
+        )
+      ),
+      reason: data.reason.trim().slice(0, 1000),
+      status: 'Pending',
+      autoApproveAt,
+      createdAt: now,
+      updatedAt: now,
+    };
+    try {
+      await setDoc(doc(db, 'leave_requests', docId), payload);
+    } catch (err) {
+      setAuthError(`[leave-apply] ${err instanceof Error ? err.message : String(err)}`);
+      handleFirestoreError(err, OperationType.WRITE, `leave_requests/${docId}`);
+      throw err;
+    }
+  };
+
+  const handleReviewLeave = async (
+    leave: LeaveRequest,
+    decision: 'Approved' | 'Rejected',
+    reviewNotes?: string,
+    reviewerLabel?: string
+  ) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) throw new Error('Sign in to review leave requests.');
+    const now = new Date().toISOString();
+    const reviewer =
+      reviewerLabel ||
+      (memberAccess?.name ? `Administrator ${memberAccess.name}` : 'Administrator Balachandar');
+    const payload: Record<string, unknown> = {
+      ownerId: leave.ownerId,
+      userId: leave.userId,
+      userName: leave.userName,
+      roleName: leave.roleName,
+      startDate: leave.startDate,
+      endDate: leave.endDate,
+      daysCount: leave.daysCount,
+      isPaidLeave: leave.isPaidLeave,
+      paidDaysUsed: leave.paidDaysUsed,
+      reason: leave.reason,
+      status: decision,
+      autoApproveAt: leave.autoApproveAt,
+      reviewedBy: reviewer.slice(0, 120),
+      reviewedAt: now,
+      createdAt: leave.createdAt,
+      updatedAt: now,
+    };
+    if (reviewNotes?.trim()) {
+      payload.reviewNotes = reviewNotes.trim().slice(0, 500);
+    }
+    try {
+      await setDoc(doc(db, 'leave_requests', leave.id), payload);
+      if (decision === 'Approved') {
+        const holidayDates = new Set(holidays.map((h) => h.date));
+        const profile = staffProfiles.find((p) => p.userId === leave.userId);
+        const weeklyOffs: WeekdayName[] = profile?.weeklyOffDays || ['Sunday'];
+
+        const [sy, sm, sd] = leave.startDate.split('-').map(Number);
+        const [ey, em, ed] = leave.endDate.split('-').map(Number);
+        const cur = new Date(sy, (sm || 1) - 1, sd || 1);
+        const end = new Date(ey, (em || 1) - 1, ed || 1);
+
+        let paidRemaining = leave.isPaidLeave ? leave.paidDaysUsed : 0;
+        const staffObj: TeamUser = teamUsers.find((u) => u.id === leave.userId) || {
+          id: leave.userId,
+          ownerId: leave.ownerId,
+          name: leave.userName,
+          email: '',
+          roleId: '',
+          roleName: leave.roleName,
+          active: true,
+          createdAt: leave.createdAt,
+          updatedAt: now,
+        };
+
+        while (cur <= end) {
+          const dateStr = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(
+            2,
+            '0'
+          )}-${String(cur.getDate()).padStart(2, '0')}`;
+          const weekday = WEEKDAY_NAMES[cur.getDay()];
+          if (!holidayDates.has(dateStr) && !weeklyOffs.includes(weekday)) {
+            const isPaidDay = paidRemaining > 0;
+            if (isPaidDay) paidRemaining--;
+            await handleSaveAttendance(staffObj, dateStr, {
+              status: isPaidDay ? 'Leave' : 'Absent',
+              notes: isPaidDay
+                ? `Approved Paid Leave (${reviewer}): ${leave.reason}`
+                : `Approved Unpaid Leave / LOP (${reviewer}): ${leave.reason}`,
+            });
+          }
+          cur.setDate(cur.getDate() + 1);
+        }
+      }
+    } catch (err) {
+      setAuthError(`[leave-review] ${err instanceof Error ? err.message : String(err)}`);
+      handleFirestoreError(err, OperationType.WRITE, `leave_requests/${leave.id}`);
+      throw err;
+    }
+  };
+
+  const handleDeleteLeave = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'leave_requests', id));
+    } catch (err) {
+      setAuthError(`[leave-delete] ${err instanceof Error ? err.message : String(err)}`);
+      handleFirestoreError(err, OperationType.DELETE, `leave_requests/${id}`);
+      throw err;
+    }
+  };
+
+  useEffect(() => {
+    if (!isLeaveApprover || leaveRequests.length === 0) return;
+    const overdue = leaveRequests.filter(
+      (req) => isLeaveAutoApproved(req) && !autoApprovedLeaveIdsRef.current.has(req.id)
+    );
+    if (overdue.length === 0) return;
+    overdue.forEach((req) => {
+      autoApprovedLeaveIdsRef.current.add(req.id);
+      void handleReviewLeave(
+        req,
+        'Approved',
+        'Auto-approved after 3 days with no approval or rejection.',
+        'Auto-Approved (3-Day SLA)'
+      ).catch(() => {
+        autoApprovedLeaveIdsRef.current.delete(req.id);
+      });
+    });
+  }, [isLeaveApprover, leaveRequests]);
 
   const handleSaveExpense = async (
     data: Omit<MiscExpense, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
@@ -3176,12 +3480,18 @@ export default function App() {
             attendanceRecords={attendanceRecords}
             payrollRecords={payrollRecords}
             holidays={holidays}
+            leaveRequests={leaveRequests}
+            currentStaff={resolvedCurrentStaff}
+            isLeaveApprover={isLeaveApprover}
             canCreate={effectivePermissions.attendance.create}
             canEdit={effectivePermissions.attendance.edit}
             canDelete={effectivePermissions.attendance.delete}
             onSaveStaffProfile={handleSaveStaffProfile}
             onSaveAttendance={handleSaveAttendance}
             onSavePayroll={handleSavePayroll}
+            onApplyLeave={handleApplyLeave}
+            onReviewLeave={handleReviewLeave}
+            onDeleteLeave={handleDeleteLeave}
             onSaveHoliday={async (date, name) => {
               const activeUser = await ensureSignedIn();
               if (!activeUser) return;

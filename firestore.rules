@@ -751,6 +751,64 @@ service cloud.firestore {
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
 
+    function isLeaveApprover(ownerId) {
+      return isAuthenticated() && (
+        request.auth.uid == ownerId
+        || (
+          isActiveMemberOf(ownerId)
+          && memberAccessDoc().data.roleName == 'Administrator'
+          && isAttendancePerm(ownerId, 'edit')
+        )
+      );
+    }
+
+    function isValidLeaveRequest(data) {
+      return data.keys().hasAll([
+          'ownerId', 'userId', 'userName', 'roleName', 'startDate', 'endDate',
+          'daysCount', 'isPaidLeave', 'paidDaysUsed', 'reason', 'status',
+          'autoApproveAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'userId', 'userName', 'roleName', 'startDate', 'endDate',
+          'daysCount', 'isPaidLeave', 'paidDaysUsed', 'reason', 'status',
+          'autoApproveAt', 'reviewedBy', 'reviewedAt', 'reviewNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() > 0 && data.userName.size() <= 120
+        && data.roleName is string && data.roleName.size() > 0 && data.roleName.size() <= 80
+        && data.startDate is string && data.startDate.size() == 10
+        && data.endDate is string && data.endDate.size() == 10
+        && data.daysCount is number && data.daysCount >= 1 && data.daysCount <= 31
+        && data.isPaidLeave is bool
+        && data.paidDaysUsed is number && data.paidDaysUsed >= 0 && data.paidDaysUsed <= data.daysCount
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 1000
+        && data.status in ['Pending', 'Approved', 'Rejected']
+        && data.autoApproveAt is string && data.autoApproveAt.size() > 0 && data.autoApproveAt.size() <= 40
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('reviewedBy' in data) || isStr(data.reviewedBy, 120))
+        && (!('reviewedAt' in data) || isStr(data.reviewedAt, 40))
+        && (!('reviewNotes' in data) || isStr(data.reviewNotes, 500));
+    }
+
+    match /leave_requests/{leaveId} {
+      allow get, list: if isAttendancePerm(resource.data.ownerId, 'read')
+        || isSelfStaffRecord(resource.data.ownerId, resource.data.userId);
+      allow create: if (
+          isAttendancePerm(request.resource.data.ownerId, 'create')
+          || isSelfStaffRecord(request.resource.data.ownerId, request.resource.data.userId)
+        )
+        && isValidLeaveRequest(request.resource.data)
+        && request.resource.data.status == 'Pending';
+      allow update: if isLeaveApprover(resource.data.ownerId)
+        && isValidLeaveRequest(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'userId', 'createdAt']);
+      allow delete: if isLeaveApprover(resource.data.ownerId)
+        || (isSelfStaffRecord(resource.data.ownerId, resource.data.userId) && resource.data.status == 'Pending');
+    }
+
     function isExpensePerm(ownerId, action) {
       return isAuthenticated() && (
         request.auth.uid == ownerId

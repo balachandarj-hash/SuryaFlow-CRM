@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   CalendarCheck,
   CalendarDays,
+  CalendarOff,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -18,18 +20,21 @@ import {
   Sparkles,
   Trash2,
   Plus,
+  XCircle,
 } from 'lucide-react';
 import {
   AttendanceRecord,
   AttendanceStatus,
   CompanyHoliday,
   GpsLocation,
+  LeaveRequest,
   PayrollRecord,
   StaffProfile,
   TeamUser,
   WEEKDAY_NAMES,
   WeekdayName,
   formatInr,
+  isLeaveAutoApproved,
 } from '../types';
 
 interface AttendanceViewProps {
@@ -38,6 +43,9 @@ interface AttendanceViewProps {
   attendanceRecords: AttendanceRecord[];
   payrollRecords: PayrollRecord[];
   holidays?: CompanyHoliday[];
+  leaveRequests?: LeaveRequest[];
+  currentStaff?: TeamUser | null;
+  isLeaveApprover?: boolean;
   canCreate: boolean;
   canEdit: boolean;
   canDelete?: boolean;
@@ -67,6 +75,26 @@ interface AttendanceViewProps {
     data: Omit<PayrollRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
     existingId?: string
   ) => Promise<void>;
+  onApplyLeave?: (
+    data: Omit<
+      LeaveRequest,
+      | 'id'
+      | 'ownerId'
+      | 'status'
+      | 'autoApproveAt'
+      | 'reviewedBy'
+      | 'reviewedAt'
+      | 'reviewNotes'
+      | 'createdAt'
+      | 'updatedAt'
+    >
+  ) => Promise<void>;
+  onReviewLeave?: (
+    leave: LeaveRequest,
+    decision: 'Approved' | 'Rejected',
+    reviewNotes?: string
+  ) => Promise<void>;
+  onDeleteLeave?: (id: string) => Promise<void>;
   onSaveHoliday?: (date: string, name: string) => Promise<void>;
   onDeleteHoliday?: (id: string) => Promise<void>;
   onSaveShiftHours?: (
@@ -77,7 +105,7 @@ interface AttendanceViewProps {
   onOpenStaffs: () => void;
 }
 
-type AttendanceSubTab = 'daily' | 'monitor' | 'weekly_offs' | 'payroll';
+type AttendanceSubTab = 'daily' | 'monitor' | 'leaves' | 'weekly_offs' | 'payroll';
 
 const STATUS_OPTIONS: {
   value: AttendanceStatus;
@@ -157,12 +185,18 @@ export function AttendanceView({
   attendanceRecords,
   payrollRecords,
   holidays = [],
+  leaveRequests = [],
+  currentStaff = null,
+  isLeaveApprover = false,
   canCreate,
   canEdit,
   canDelete = false,
   onSaveStaffProfile,
   onSaveAttendance,
   onSavePayroll,
+  onApplyLeave,
+  onReviewLeave,
+  onDeleteLeave,
   onSaveHoliday,
   onDeleteHoliday,
   onSaveShiftHours,
@@ -179,6 +213,29 @@ export function AttendanceView({
   const [newHolidayDate, setNewHolidayDate] = useState('2027-01-01');
   const [newHolidayName, setNewHolidayName] = useState('');
   const [savingHoliday, setSavingHoliday] = useState(false);
+
+  const [leaveUserId, setLeaveUserId] = useState<string>(
+    () => currentStaff?.id || ''
+  );
+  const [leaveStartDate, setLeaveStartDate] = useState<string>(getTodayIso);
+  const [leaveEndDate, setLeaveEndDate] = useState<string>(getTodayIso);
+  const [leaveIsPaid, setLeaveIsPaid] = useState<boolean>(true);
+  const [leaveReason, setLeaveReason] = useState<string>('');
+  const [leaveStatusFilter, setLeaveStatusFilter] = useState<
+    'All' | 'Pending' | 'Approved' | 'Rejected'
+  >('All');
+  const [submittingLeave, setSubmittingLeave] = useState(false);
+  const [reviewNotesById, setReviewNotesById] = useState<Record<string, string>>(
+    {}
+  );
+
+  const pendingLeavesCount = useMemo(
+    () =>
+      leaveRequests.filter(
+        (r) => r.status === 'Pending' && !isLeaveAutoApproved(r)
+      ).length,
+    [leaveRequests]
+  );
 
   // Local editable drafts for Weekly Offs & Salary
   const [profileDrafts, setProfileDrafts] = useState<
@@ -368,6 +425,77 @@ export function AttendanceView({
     };
   };
 
+  const computeLeaveBalance = (userId: string) => {
+    const staff = staffs.find((u) => u.id === userId);
+    const todayMonth = getTodayIso().slice(0, 7);
+    const refMonth = selectedMonth > todayMonth ? selectedMonth : todayMonth;
+    const startMonth =
+      staff?.createdAt && staff.createdAt.length >= 7
+        ? staff.createdAt.slice(0, 7)
+        : todayMonth;
+    const [sy, sm] = startMonth.split('-').map(Number);
+    const [ry, rm] = refMonth.split('-').map(Number);
+    const accruedMonths = Math.max(
+      1,
+      ((ry || 2026) - (sy || 2026)) * 12 + ((rm || 12) - (sm || 12)) + 1
+    );
+
+    const usedPaid = leaveRequests
+      .filter(
+        (r) =>
+          r.userId === userId &&
+          (r.status === 'Approved' || isLeaveAutoApproved(r)) &&
+          r.isPaidLeave
+      )
+      .reduce((sum, r) => sum + (r.paidDaysUsed || 0), 0);
+
+    const pendingPaid = leaveRequests
+      .filter(
+        (r) =>
+          r.userId === userId &&
+          r.status === 'Pending' &&
+          !isLeaveAutoApproved(r) &&
+          r.isPaidLeave
+      )
+      .reduce((sum, r) => sum + (r.paidDaysUsed || 0), 0);
+
+    const availablePaid = Math.max(0, accruedMonths - usedPaid);
+    return {
+      accruedPaid: accruedMonths,
+      usedPaid,
+      pendingPaid,
+      availablePaid,
+    };
+  };
+
+  const countWorkingLeaveDays = (
+    userId: string,
+    startDate: string,
+    endDate: string
+  ): number => {
+    if (!startDate || !endDate || endDate < startDate) return 0;
+    const weeklyOffs = getWeeklyOffsForUser(userId);
+    const [sy, sm, sd] = startDate.split('-').map(Number);
+    const [ey, em, ed] = endDate.split('-').map(Number);
+    const cur = new Date(sy, (sm || 1) - 1, sd || 1);
+    const end = new Date(ey, (em || 1) - 1, ed || 1);
+    let count = 0;
+    let guard = 0;
+    while (cur <= end && guard < 62) {
+      const dateStr = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}-${String(cur.getDate()).padStart(2, '0')}`;
+      const weekday = getWeekdayName(dateStr);
+      if (!holidayByDate.has(dateStr) && !weeklyOffs.includes(weekday)) {
+        count++;
+      }
+      cur.setDate(cur.getDate() + 1);
+      guard++;
+    }
+    return count;
+  };
+
   const getSalaryForUser = (userId: string): number => {
     if (profileDrafts[userId]) {
       return Number(profileDrafts[userId].monthlySalaryInr) || 0;
@@ -537,6 +665,23 @@ export function AttendanceView({
           >
             <CalendarDays className="h-3.5 w-3.5" />
             Monitor
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('leaves')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              subTab === 'leaves'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CalendarOff className="h-3.5 w-3.5" />
+            Leaves
+            {pendingLeavesCount > 0 && (
+              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {pendingLeavesCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -1567,6 +1712,452 @@ export function AttendanceView({
           </div>
         </div>
       )}
+
+      {/* SUB-TAB 5: LEAVES & APPROVALS */}
+      {subTab === 'leaves' && (() => {
+        const effectiveLeaveUserId =
+          isLeaveApprover || canCreate || canEdit
+            ? leaveUserId || currentStaff?.id || activeStaffs[0]?.id || ''
+            : currentStaff?.id || activeStaffs[0]?.id || '';
+        const selectedLeaveStaff =
+          activeStaffs.find((s) => s.id === effectiveLeaveUserId) ||
+          currentStaff ||
+          activeStaffs[0] ||
+          null;
+        const leaveBalance = selectedLeaveStaff
+          ? computeLeaveBalance(selectedLeaveStaff.id)
+          : { accruedPaid: 1, usedPaid: 0, pendingPaid: 0, availablePaid: 1 };
+        const requestedWorkingDays = selectedLeaveStaff
+          ? countWorkingLeaveDays(
+              selectedLeaveStaff.id,
+              leaveStartDate,
+              leaveEndDate
+            )
+          : 0;
+        const estimatedPaidUsed = leaveIsPaid
+          ? Math.min(requestedWorkingDays, leaveBalance.availablePaid)
+          : 0;
+        const estimatedUnpaidDays = Math.max(
+          0,
+          requestedWorkingDays - estimatedPaidUsed
+        );
+
+        const visibleLeaves = leaveRequests
+          .filter((req) => {
+            const effectiveStatus = isLeaveAutoApproved(req)
+              ? 'Approved'
+              : req.status;
+            if (leaveStatusFilter !== 'All' && effectiveStatus !== leaveStatusFilter) {
+              return false;
+            }
+            if (!isLeaveApprover && !canEdit && currentStaff) {
+              return req.userId === currentStaff.id;
+            }
+            return true;
+          })
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+        return (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            {/* Apply for Leave */}
+            <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <CalendarOff className="h-4 w-4 text-amber-600" />
+                  Apply for Leave
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  1 paid leave is credited every month and accumulates if unused. Approvals are handled by Administrator Balachandar (auto-approved after 3 days if pending).
+                </p>
+              </div>
+
+              {/* Balance Card */}
+              <div className="grid grid-cols-4 gap-2 rounded-xl border border-blue-200 bg-blue-50/60 p-3 text-center">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-blue-700">
+                    Accrued
+                  </div>
+                  <div className="text-base font-bold text-slate-900">
+                    {leaveBalance.accruedPaid}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-slate-600">
+                    Used
+                  </div>
+                  <div className="text-base font-bold text-slate-900">
+                    {leaveBalance.usedPaid}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-amber-700">
+                    Pending
+                  </div>
+                  <div className="text-base font-bold text-amber-700">
+                    {leaveBalance.pendingPaid}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase text-emerald-700">
+                    Available
+                  </div>
+                  <div className="text-base font-bold text-emerald-700">
+                    {leaveBalance.availablePaid}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Staff Member
+                  </label>
+                  <select
+                    value={effectiveLeaveUserId}
+                    disabled={!isLeaveApprover && !canCreate && !canEdit}
+                    onChange={(e) => setLeaveUserId(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 disabled:bg-slate-50"
+                  >
+                    {activeStaffs.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name} ({st.roleName})
+                      </option>
+                    ))}
+                    {selectedLeaveStaff &&
+                      !activeStaffs.some((s) => s.id === selectedLeaveStaff.id) && (
+                        <option value={selectedLeaveStaff.id}>
+                          {selectedLeaveStaff.name} ({selectedLeaveStaff.roleName})
+                        </option>
+                      )}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      From Date
+                    </label>
+                    <input
+                      type="date"
+                      value={leaveStartDate}
+                      onChange={(e) => {
+                        setLeaveStartDate(e.target.value);
+                        if (leaveEndDate < e.target.value) {
+                          setLeaveEndDate(e.target.value);
+                        }
+                      }}
+                      className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      To Date
+                    </label>
+                    <input
+                      type="date"
+                      min={leaveStartDate}
+                      value={leaveEndDate}
+                      onChange={(e) => setLeaveEndDate(e.target.value)}
+                      className="h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between font-semibold text-slate-700">
+                    <span>Working Leave Days (excl. Holidays &amp; Weekly Offs):</span>
+                    <span className="font-bold text-slate-900">
+                      {requestedWorkingDays} day{requestedWorkingDays === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  {requestedWorkingDays > 0 && (
+                    <div className="mt-1 text-[11px] text-slate-600">
+                      Breakdown:{' '}
+                      <span className="font-semibold text-emerald-700">
+                        {estimatedPaidUsed} Paid
+                      </span>
+                      {estimatedUnpaidDays > 0 && (
+                        <>
+                          {' '}
+                          +{' '}
+                          <span className="font-semibold text-rose-600">
+                            {estimatedUnpaidDays} Unpaid (LOP)
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={leaveIsPaid}
+                    onChange={(e) => setLeaveIsPaid(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-amber-600"
+                  />
+                  Use accumulated Paid Leave balance ({leaveBalance.availablePaid} available)
+                </label>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Reason
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="Enter reason for leave..."
+                    value={leaveReason}
+                    onChange={(e) => setLeaveReason(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={
+                    submittingLeave ||
+                    !onApplyLeave ||
+                    !selectedLeaveStaff ||
+                    requestedWorkingDays <= 0 ||
+                    !leaveReason.trim()
+                  }
+                  onClick={async () => {
+                    if (
+                      !onApplyLeave ||
+                      !selectedLeaveStaff ||
+                      requestedWorkingDays <= 0 ||
+                      !leaveReason.trim()
+                    ) {
+                      return;
+                    }
+                    setSubmittingLeave(true);
+                    try {
+                      await onApplyLeave({
+                        userId: selectedLeaveStaff.id,
+                        userName: selectedLeaveStaff.name,
+                        roleName: selectedLeaveStaff.roleName,
+                        startDate: leaveStartDate,
+                        endDate: leaveEndDate,
+                        daysCount: requestedWorkingDays,
+                        isPaidLeave: leaveIsPaid && estimatedPaidUsed > 0,
+                        paidDaysUsed: estimatedPaidUsed,
+                        reason: leaveReason.trim(),
+                      });
+                      setLeaveReason('');
+                    } finally {
+                      setSubmittingLeave(false);
+                    }
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  {submittingLeave ? 'Submitting...' : 'Submit Leave Application'}
+                </button>
+              </div>
+            </div>
+
+            {/* Leave Requests & Approvals */}
+            <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Leave Requests &amp; Approvals
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Approver: <span className="font-semibold text-slate-700">Administrator Balachandar</span> · Auto-approved after 3 days if pending.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+                  {(['All', 'Pending', 'Approved', 'Rejected'] as const).map(
+                    (st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setLeaveStatusFilter(st)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                          leaveStatusFilter === st
+                            ? 'bg-white text-slate-900 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {visibleLeaves.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                  No leave requests found.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {visibleLeaves.map((req) => {
+                    const autoApproved = isLeaveAutoApproved(req);
+                    const effectiveStatus = autoApproved ? 'Approved' : req.status;
+                    const deadlineMs = req.autoApproveAt
+                      ? new Date(req.autoApproveAt).getTime()
+                      : new Date(req.createdAt).getTime() + 3 * 24 * 60 * 60 * 1000;
+                    const remainingMs = Math.max(0, deadlineMs - Date.now());
+                    const remDays = Math.floor(remainingMs / (24 * 60 * 60 * 1000));
+                    const remHours = Math.floor(
+                      (remainingMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000)
+                    );
+
+                    return (
+                      <div
+                        key={req.id}
+                        className="rounded-xl border border-slate-200 p-3.5 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-slate-900">
+                                {req.userName}
+                              </span>
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                {req.roleName}
+                              </span>
+                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                                {req.startDate === req.endDate
+                                  ? req.startDate
+                                  : `${req.startDate} → ${req.endDate}`}{' '}
+                                ({req.daysCount}d)
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs text-slate-700">{req.reason}</p>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                              <span>
+                                Paid: <strong className="text-emerald-700">{req.paidDaysUsed}d</strong>
+                                {req.daysCount - req.paidDaysUsed > 0 && (
+                                  <>
+                                    {' '}
+                                    · LOP:{' '}
+                                    <strong className="text-rose-600">
+                                      {req.daysCount - req.paidDaysUsed}d
+                                    </strong>
+                                  </>
+                                )}
+                              </span>
+                              {effectiveStatus === 'Pending' && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                  <Clock className="h-3 w-3" />
+                                  Auto-approves in {remDays}d {remHours}h
+                                </span>
+                              )}
+                              {(req.reviewedBy || autoApproved) && (
+                                <span className="text-[11px] text-slate-500">
+                                  · {autoApproved ? 'Auto-Approved (3-Day SLA)' : req.reviewedBy}
+                                </span>
+                              )}
+                            </div>
+                            {req.reviewNotes && (
+                              <div className="mt-1 text-[11px] italic text-slate-500">
+                                Note: {req.reviewNotes}
+                              </div>
+                            )}
+                          </div>
+
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                              effectiveStatus === 'Approved'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : effectiveStatus === 'Rejected'
+                                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                : 'border-amber-200 bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            {autoApproved ? 'Auto-Approved' : effectiveStatus}
+                          </span>
+                        </div>
+
+                        {req.status === 'Pending' && !autoApproved && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                            {isLeaveApprover && onReviewLeave ? (
+                              <div className="flex flex-1 flex-wrap items-center gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Approval / rejection note (optional)"
+                                  value={reviewNotesById[req.id] || ''}
+                                  onChange={(e) =>
+                                    setReviewNotesById((prev) => ({
+                                      ...prev,
+                                      [req.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="min-w-[160px] flex-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingKey === `leave_${req.id}`}
+                                  onClick={async () => {
+                                    setSavingKey(`leave_${req.id}`);
+                                    try {
+                                      await onReviewLeave(
+                                        req,
+                                        'Approved',
+                                        reviewNotesById[req.id]
+                                      );
+                                    } finally {
+                                      setSavingKey(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingKey === `leave_${req.id}`}
+                                  onClick={async () => {
+                                    setSavingKey(`leave_${req.id}`);
+                                    try {
+                                      await onReviewLeave(
+                                        req,
+                                        'Rejected',
+                                        reviewNotesById[req.id]
+                                      );
+                                    } finally {
+                                      setSavingKey(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Reject
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">
+                                Awaiting Administrator Balachandar&apos;s approval
+                              </span>
+                            )}
+
+                            {onDeleteLeave &&
+                              (isLeaveApprover || req.userId === currentStaff?.id) && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteLeave(req.id)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-600"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  Cancel
+                                </button>
+                              )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
