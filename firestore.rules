@@ -18,8 +18,8 @@ service cloud.firestore {
 
     function isActiveMemberOf(ownerId) {
       return isAuthenticated()
-        && request.auth.token.email != null
-        && request.auth.token.email_verified == true
+        && request.auth.token.get('email', null) != null
+        && request.auth.token.get('email_verified', false) == true
         && exists(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower()))
         && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.ownerId == ownerId
         && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.active == true;
@@ -27,6 +27,19 @@ service cloud.firestore {
 
     function canAccessWorkspace(ownerId) {
       return isAuthenticated() && (request.auth.uid == ownerId || isActiveMemberOf(ownerId));
+    }
+
+    function hasModulePerm(ownerId, moduleKey, action) {
+      return isAuthenticated() && (
+        request.auth.uid == ownerId
+        || (
+          isActiveMemberOf(ownerId)
+          && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleId is string
+          && exists(/databases/$(database)/documents/roles/$(get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleId))
+          && get(/databases/$(database)/documents/roles/$(get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleId)).data.ownerId == ownerId
+          && get(/databases/$(database)/documents/roles/$(get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleId)).data.permissions.get(moduleKey, {'visible': false, 'read': false, 'create': false, 'edit': false, 'delete': false})[action] == true
+        )
+      );
     }
 
     function isDocOwner() {
@@ -83,20 +96,49 @@ service cloud.firestore {
         && data.priority in ['Hot', 'Warm', 'Cold']
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
         && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
+        && (!('contactId' in data) || isStr(data.contactId, 128))
+        && (!('whatsappNumber' in data) || isStr(data.whatsappNumber, 20))
         && (!('email' in data) || isStr(data.email, 160))
         && (!('address' in data) || isStr(data.address, 300))
+        && (!('locality' in data) || isStr(data.locality, 100))
         && (!('city' in data) || isStr(data.city, 80))
+        && (!('district' in data) || isStr(data.district, 80))
         && (!('state' in data) || isStr(data.state, 80))
         && (!('pincode' in data) || isStr(data.pincode, 10))
+        && (!('leadSource' in data) || isStr(data.leadSource, 80))
+        && (!('assignedTo' in data) || isStr(data.assignedTo, 120))
+        && (!('followUpDate' in data) || isStr(data.followUpDate, 20))
+        && (!('expectedCloseDate' in data) || isStr(data.expectedCloseDate, 20))
         && (!('discomName' in data) || isStr(data.discomName, 120))
         && (!('consumerNumber' in data) || isStr(data.consumerNumber, 60))
+        && (!('sanctionedLoadKw' in data) || isNonNegNum(data.sanctionedLoadKw))
+        && (!('connectionPhase' in data) || isStr(data.connectionPhase, 40))
+        && (!('meterCategory' in data) || isStr(data.meterCategory, 60))
+        && (!('billingCycle' in data) || isStr(data.billingCycle, 40))
         && (!('avgMonthlyBillInr' in data) || isNonNegNum(data.avgMonthlyBillInr))
+        && (!('monthlyUnitsKwh' in data) || isNonNegNum(data.monthlyUnitsKwh))
+        && (!('systemType' in data) || isStr(data.systemType, 40))
         && (!('proposedCapacityKw' in data) || isNonNegNum(data.proposedCapacityKw))
+        && (!('panelType' in data) || isStr(data.panelType, 60))
+        && (!('panelBrand' in data) || isStr(data.panelBrand, 80))
+        && (!('inverterBrand' in data) || isStr(data.inverterBrand, 80))
+        && (!('structureType' in data) || isStr(data.structureType, 80))
+        && (!('roofType' in data) || isStr(data.roofType, 60))
+        && (!('shadowFreeAreaSqFt' in data) || isNonNegNum(data.shadowFreeAreaSqFt))
+        && (!('buildingFloors' in data) || isNonNegNum(data.buildingFloors))
+        && (!('roofAccess' in data) || isStr(data.roofAccess, 80))
+        && (!('shadingIssues' in data) || isStr(data.shadingIssues, 200))
+        && (!('siteSurveyDate' in data) || isStr(data.siteSurveyDate, 20))
         && (!('quotedAmountInr' in data) || isNonNegNum(data.quotedAmountInr))
         && (!('subsidyEligible' in data) || (data.subsidyEligible is bool))
         && (!('estimatedSubsidyInr' in data) || isNonNegNum(data.estimatedSubsidyInr))
+        && (!('paymentMode' in data) || isStr(data.paymentMode, 60))
         && (!('advancePaidInr' in data) || isNonNegNum(data.advancePaidInr))
         && (!('finalPaymentInr' in data) || isNonNegNum(data.finalPaymentInr))
+        && (!('pmSuryaGharRegNo' in data) || isStr(data.pmSuryaGharRegNo, 80))
+        && (!('netMeterAppNo' in data) || isStr(data.netMeterAppNo, 80))
+        && (!('installationDate' in data) || isStr(data.installationDate, 20))
+        && (!('subsidyDisbursedDate' in data) || isStr(data.subsidyDisbursedDate, 20))
         && (!('sitePhotos' in data) || (data.sitePhotos is list && data.sitePhotos.size() <= 5))
         && (!('siteDimensions' in data) || (data.siteDimensions is list && data.siteDimensions.size() <= 10))
         && (!('notes' in data) || isStr(data.notes, 3000));
@@ -175,13 +217,18 @@ service cloud.firestore {
         && (!('leadId' in data) || isStr(data.leadId, 128))
         && (!('customerEmail' in data) || isStr(data.customerEmail, 160))
         && (!('customerAddress' in data) || isStr(data.customerAddress, 300))
+        && (!('systemType' in data) || data.systemType in ['On-Grid', 'Hybrid', 'Off-Grid'])
+        && (!('capacityKw' in data) || isNonNegNum(data.capacityKw))
+        && (!('panelBrand' in data) || isStr(data.panelBrand, 80))
         && (!('panelCapacityWp' in data) || isNonNegNum(data.panelCapacityWp))
         && (!('numberOfPanels' in data) || isNonNegNum(data.numberOfPanels))
         && (!('panelTechnology' in data) || isStr(data.panelTechnology, 60))
+        && (!('inverterBrand' in data) || isStr(data.inverterBrand, 80))
         && (!('inverterCapacityKw' in data) || isNonNegNum(data.inverterCapacityKw))
         && (!('inverterType' in data) || isStr(data.inverterType, 40))
         && (!('inverterMppt' in data) || isStr(data.inverterMppt, 40))
         && (!('inverterPhase' in data) || isStr(data.inverterPhase, 40))
+        && (!('structureType' in data) || isStr(data.structureType, 80))
         && (!('acCableBrand' in data) || isStr(data.acCableBrand, 60))
         && (!('acCableSizeSqmm' in data) || isStr(data.acCableSizeSqmm, 30))
         && (!('dcCableBrand' in data) || isStr(data.dcCableBrand, 60))
@@ -192,9 +239,14 @@ service cloud.firestore {
         && (!('earthingEnclosure' in data) || isStr(data.earthingEnclosure, 60))
         && (!('panelWarrantyYears' in data) || isNonNegNum(data.panelWarrantyYears))
         && (!('inverterWarrantyYears' in data) || isNonNegNum(data.inverterWarrantyYears))
+        && (!('warrantySummary' in data) || isStr(data.warrantySummary, 1000))
+        && (!('subsidyEligible' in data) || (data.subsidyEligible is bool))
         && (!('estimatedSubsidyInr' in data) || isNonNegNum(data.estimatedSubsidyInr))
         && (!('stateSubsidyInr' in data) || isNonNegNum(data.stateSubsidyInr))
-        && (!('notes' in data) || isStr(data.notes, 2000));
+        && (!('paymentTerms' in data) || isStr(data.paymentTerms, 1000))
+        && (!('notes' in data) || isStr(data.notes, 2000))
+        && (!('sentAt' in data) || isStr(data.sentAt, 40))
+        && (!('sentVia' in data) || isStr(data.sentVia, 40));
     }
 
     function isValidPaymentReceipt(data) {
@@ -236,41 +288,41 @@ service cloud.firestore {
     }
 
     match /pipeline_stages/{stageId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isAuthenticated()
-        && canAccessWorkspace(request.resource.data.ownerId)
+      allow get, list: if hasModulePerm(resource.data.ownerId, 'pipeline', 'read');
+      allow delete: if hasModulePerm(resource.data.ownerId, 'pipeline', 'delete');
+      allow create: if hasModulePerm(request.resource.data.ownerId, 'pipeline', 'create')
         && isValidStage(request.resource.data);
-      allow update: if isDocOwner()
+      allow update: if hasModulePerm(resource.data.ownerId, 'pipeline', 'edit')
         && isValidStage(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
 
     match /leads/{leadId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isAuthenticated()
-        && canAccessWorkspace(request.resource.data.ownerId)
+      allow get, list: if hasModulePerm(resource.data.ownerId, 'pipeline', 'read');
+      allow delete: if hasModulePerm(resource.data.ownerId, 'pipeline', 'delete');
+      allow create: if hasModulePerm(request.resource.data.ownerId, 'pipeline', 'create')
         && isValidLead(request.resource.data);
-      allow update: if isDocOwner()
+      allow update: if hasModulePerm(resource.data.ownerId, 'pipeline', 'edit')
         && isValidLead(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
 
     match /site_surveys/{surveyId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isAuthenticated()
-        && canAccessWorkspace(request.resource.data.ownerId)
+      allow get, list: if hasModulePerm(resource.data.ownerId, 'calendar', 'read');
+      allow delete: if hasModulePerm(resource.data.ownerId, 'calendar', 'delete');
+      allow create: if hasModulePerm(request.resource.data.ownerId, 'calendar', 'create')
         && isValidSurvey(request.resource.data);
-      allow update: if isDocOwner()
+      allow update: if hasModulePerm(resource.data.ownerId, 'calendar', 'edit')
         && isValidSurvey(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
 
     match /quotations/{quoteId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isAuthenticated()
-        && canAccessWorkspace(request.resource.data.ownerId)
+      allow get, list: if hasModulePerm(resource.data.ownerId, 'quotations', 'read');
+      allow delete: if hasModulePerm(resource.data.ownerId, 'quotations', 'delete');
+      allow create: if hasModulePerm(request.resource.data.ownerId, 'quotations', 'create')
         && isValidQuotation(request.resource.data);
-      allow update: if isDocOwner()
+      allow update: if hasModulePerm(resource.data.ownerId, 'quotations', 'edit')
         && isValidQuotation(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
@@ -346,21 +398,21 @@ service cloud.firestore {
     }
 
     match /payment_receipts/{receiptId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isAuthenticated()
-        && canAccessWorkspace(request.resource.data.ownerId)
+      allow get, list: if hasModulePerm(resource.data.ownerId, 'receipts', 'read');
+      allow delete: if hasModulePerm(resource.data.ownerId, 'receipts', 'delete');
+      allow create: if hasModulePerm(request.resource.data.ownerId, 'receipts', 'create')
         && isValidPaymentReceipt(request.resource.data);
-      allow update: if isDocOwner()
+      allow update: if hasModulePerm(resource.data.ownerId, 'receipts', 'edit')
         && isValidPaymentReceipt(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
 
     match /invoices/{invoiceId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isAuthenticated()
-        && canAccessWorkspace(request.resource.data.ownerId)
+      allow get, list: if hasModulePerm(resource.data.ownerId, 'invoices', 'read');
+      allow delete: if hasModulePerm(resource.data.ownerId, 'invoices', 'delete');
+      allow create: if hasModulePerm(request.resource.data.ownerId, 'invoices', 'create')
         && isValidInvoice(request.resource.data);
-      allow update: if isDocOwner()
+      allow update: if hasModulePerm(resource.data.ownerId, 'invoices', 'edit')
         && isValidInvoice(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
@@ -410,11 +462,11 @@ service cloud.firestore {
     }
 
     match /purchases/{purchaseId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isAuthenticated()
-        && canAccessWorkspace(request.resource.data.ownerId)
+      allow get, list: if hasModulePerm(resource.data.ownerId, 'purchases', 'read');
+      allow delete: if hasModulePerm(resource.data.ownerId, 'purchases', 'delete');
+      allow create: if hasModulePerm(request.resource.data.ownerId, 'purchases', 'create')
         && isValidPurchase(request.resource.data);
-      allow update: if isDocOwner()
+      allow update: if hasModulePerm(resource.data.ownerId, 'purchases', 'edit')
         && isValidPurchase(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
@@ -442,11 +494,11 @@ service cloud.firestore {
     }
 
     match /vendors/{vendorId} {
-      allow get, list, delete: if isDocOwner();
-      allow create: if isAuthenticated()
-        && canAccessWorkspace(request.resource.data.ownerId)
+      allow get, list: if hasModulePerm(resource.data.ownerId, 'purchases', 'read');
+      allow delete: if hasModulePerm(resource.data.ownerId, 'purchases', 'delete');
+      allow create: if hasModulePerm(request.resource.data.ownerId, 'purchases', 'create')
         && isValidVendor(request.resource.data);
-      allow update: if isDocOwner()
+      allow update: if hasModulePerm(resource.data.ownerId, 'purchases', 'edit')
         && isValidVendor(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
@@ -491,14 +543,22 @@ service cloud.firestore {
         && (!('isSystem' in data) || data.isSystem is bool);
     }
 
+    function isWorkspaceAdmin(ownerId) {
+      return isAuthenticated() && (
+        request.auth.uid == ownerId
+        || (
+          isActiveMemberOf(ownerId)
+          && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleName == 'Administrator'
+        )
+      );
+    }
+
     match /roles/{roleId} {
       allow get, list: if isDocOwner();
-      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
-      allow create: if isAuthenticated()
-        && request.resource.data.ownerId == request.auth.uid
+      allow delete: if isWorkspaceAdmin(resource.data.ownerId);
+      allow create: if isWorkspaceAdmin(request.resource.data.ownerId)
         && isValidRole(request.resource.data);
-      allow update: if isAuthenticated()
-        && resource.data.ownerId == request.auth.uid
+      allow update: if isWorkspaceAdmin(resource.data.ownerId)
         && isValidRole(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
@@ -526,12 +586,10 @@ service cloud.firestore {
 
     match /team_users/{userId} {
       allow get, list: if isDocOwner();
-      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
-      allow create: if isAuthenticated()
-        && request.resource.data.ownerId == request.auth.uid
+      allow delete: if isWorkspaceAdmin(resource.data.ownerId);
+      allow create: if isWorkspaceAdmin(request.resource.data.ownerId)
         && isValidTeamUser(request.resource.data);
-      allow update: if isAuthenticated()
-        && resource.data.ownerId == request.auth.uid
+      allow update: if isWorkspaceAdmin(resource.data.ownerId)
         && isValidTeamUser(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
     }
@@ -543,6 +601,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'email', 'ownerId', 'teamUserId', 'name', 'roleId', 'roleName', 'active', 'updatedAt'
         ])
+        && emailId == emailId.lower()
         && data.email is string && data.email == emailId && data.email.size() > 0 && data.email.size() <= 160
         && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
         && data.teamUserId is string && data.teamUserId.size() <= 128
@@ -556,17 +615,15 @@ service cloud.firestore {
     match /workspace_access/{emailId} {
       allow get: if isAuthenticated()
         && (
-          (request.auth.token.email != null
-            && request.auth.token.email_verified == true
+          (request.auth.token.get('email', null) != null
+            && request.auth.token.get('email_verified', false) == true
             && request.auth.token.email.lower() == emailId)
-          || resource.data.ownerId == request.auth.uid
+          || isWorkspaceAdmin(resource.data.ownerId)
         );
-      allow list, delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
-      allow create: if isAuthenticated()
-        && request.resource.data.ownerId == request.auth.uid
+      allow list, delete: if isWorkspaceAdmin(resource.data.ownerId);
+      allow create: if isWorkspaceAdmin(request.resource.data.ownerId)
         && isValidWorkspaceAccess(request.resource.data, emailId);
-      allow update: if isAuthenticated()
-        && resource.data.ownerId == request.auth.uid
+      allow update: if isWorkspaceAdmin(resource.data.ownerId)
         && isValidWorkspaceAccess(request.resource.data, emailId)
         && areImmutableFieldsUnchanged(['ownerId', 'email']);
     }
