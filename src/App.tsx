@@ -1564,7 +1564,7 @@ export default function App() {
       return savedId;
     } catch (err) {
       setAuthError(
-        `[quote-save] ${err instanceof Error ? err.message : String(err)}`
+        `[quote-save] ${err instanceof Error ? err.message : String(err)} (owner=${targetOwner}, uid=${activeUser.uid}, mode=${existingId ? 'update' : 'create'}, role=${memberAccess?.roleName || 'owner'}, active=${memberAccess?.active ?? true})`
       );
       handleFirestoreError(err, OperationType.WRITE, 'quotations');
     }
@@ -1740,7 +1740,7 @@ export default function App() {
       }
     } catch (err) {
       setAuthError(
-        `[receipt-save] ${err instanceof Error ? err.message : String(err)}`
+        `[receipt-save] ${err instanceof Error ? err.message : String(err)} (owner=${workspaceOwnerId || activeUser.uid}, uid=${activeUser.uid}, mode=${existingId ? 'update' : 'create'}, role=${memberAccess?.roleName || 'owner'}, active=${memberAccess?.active ?? true})`
       );
       handleFirestoreError(err, OperationType.WRITE, 'payment_receipts');
       return;
@@ -2114,7 +2114,7 @@ export default function App() {
       }
     } catch (err) {
       setAuthError(
-        `[invoice-save] ${err instanceof Error ? err.message : String(err)}`
+        `[invoice-save] ${err instanceof Error ? err.message : String(err)} (owner=${workspaceOwnerId || activeUser.uid}, uid=${activeUser.uid}, mode=${existingId ? 'update' : 'create'}, role=${memberAccess?.roleName || 'owner'}, active=${memberAccess?.active ?? true})`
       );
       handleFirestoreError(err, OperationType.WRITE, 'invoices');
     }
