@@ -2808,6 +2808,7 @@ export default function App() {
       payload.lastSyncedAt = data.lastSyncedAt;
     }
     await setDoc(doc(db, 'meta_integrations', docId), payload);
+    return docId;
   };
 
   const handleDeleteMetaIntegration = async (id: string) => {
@@ -2866,12 +2867,15 @@ export default function App() {
         const whRes = await fetch('/api/meta/webhook/events');
         if (whRes.ok) {
           const whJson = await whRes.json();
-          const whLeads: MetaRawLead[] = whJson.leads || [];
+          const whLeads: Array<MetaRawLead & { integrationId?: string }> =
+            whJson.leads || [];
           if (whLeads.length > 0) {
             const ackIds: string[] = [];
             for (const intg of metaIntegrations) {
               const matching = whLeads.filter(
-                (l) => !l.formId || l.formId === intg.formId
+                (l) =>
+                  (l.integrationId && l.integrationId === intg.id) ||
+                  (!l.integrationId && (!l.formId || l.formId === intg.formId))
               );
               if (matching.length > 0) {
                 await handleImportMetaLeads(intg, matching);
@@ -2889,7 +2893,7 @@ export default function App() {
         }
 
         for (const intg of metaIntegrations) {
-          if (!intg.autoSyncEnabled) continue;
+          if (!intg.autoSyncEnabled || intg.pageId === 'webhook') continue;
           const res = await fetch('/api/meta/leads', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

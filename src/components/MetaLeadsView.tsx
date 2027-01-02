@@ -7,8 +7,10 @@ import {
   Eye,
   EyeOff,
   Facebook,
+  Instagram,
   Link2,
   Plus,
+  Radio,
   RefreshCw,
   Save,
   Settings,
@@ -32,6 +34,9 @@ export interface MetaRawLead {
   created_time?: string;
   createdTime?: string;
   formId?: string;
+  platform?: string;
+  ad_name?: string;
+  campaign_name?: string;
   field_data: Array<{ name: string; values?: string[] }>;
 }
 
@@ -39,6 +44,8 @@ interface MetaPageOption {
   id: string;
   name: string;
   access_token?: string;
+  instagramUsername?: string;
+  instagramId?: string;
 }
 
 interface MetaFormOption {
@@ -49,6 +56,12 @@ interface MetaFormOption {
   questions?: Array<{ key: string; label?: string; type?: string }>;
 }
 
+interface CapturedSample {
+  receivedAt: string;
+  platform: string;
+  fields: Array<{ key: string; label: string; sampleValue: string }>;
+}
+
 interface MetaLeadsViewProps {
   integrations: MetaIntegration[];
   stages: PipelineStage[];
@@ -56,7 +69,7 @@ interface MetaLeadsViewProps {
   onSaveIntegration: (
     data: Omit<MetaIntegration, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
     existingId?: string
-  ) => Promise<void>;
+  ) => Promise<string | void>;
   onDeleteIntegration: (id: string) => Promise<void>;
   onImportMetaLeads: (
     integration: MetaIntegration,
@@ -75,21 +88,29 @@ const DEFAULT_META_FIELDS: MetaFieldMappingItem[] = [
 
 export function guessCrmField(key: string, label = ''): CrmLeadFieldKey {
   const s = `${key} ${label}`.toLowerCase();
-  if (s.includes('full_name') || s.includes('first_name') || s === 'name') {
+  if (s.includes('full_name') || s.includes('first_name') || s === 'name' || s.includes('customer_name')) {
     return 'contactName';
   }
-  if (s.includes('phone') || s.includes('mobile') || s.includes('whatsapp')) {
+  if (s.includes('whatsapp')) return 'whatsappNumber';
+  if (s.includes('phone') || s.includes('mobile') || s.includes('contact')) {
     return 'contactPhone';
   }
   if (s.includes('email')) return 'email';
+  if (s.includes('locality') || s.includes('area')) return 'locality';
   if (s.includes('street') || s.includes('address')) return 'address';
+  if (s.includes('district')) return 'district';
   if (s.includes('city') || s.includes('town')) return 'city';
   if (s.includes('state') || s.includes('province')) return 'state';
-  if (s.includes('zip') || s.includes('pin') || s.includes('post_code')) {
+  if (s.includes('zip') || s.includes('pin') || s.includes('post_code') || s.includes('postal')) {
     return 'pincode';
+  }
+  if (s.includes('discom') || s.includes('tangedco') || s.includes('electricity_board')) {
+    return 'discomName';
   }
   if (s.includes('bill') || s.includes('eb')) return 'avgMonthlyBillInr';
   if (s.includes('kw') || s.includes('capacity')) return 'proposedCapacityKw';
+  if (s.includes('system_type') || s.includes('grid')) return 'systemType';
+  if (s.includes('roof')) return 'roofType';
   return 'notes';
 }
 
@@ -106,16 +127,29 @@ export function mapMetaRawLeadToSolarLead(
 
   let contactName = '';
   let contactPhone = '';
+  let whatsappNumber = '';
   let email = '';
   let address = '';
+  let locality = '';
   let city = '';
+  let district = '';
   let state = '';
   let pincode = '';
+  let discomName = '';
+  let systemType = '';
+  let roofType = '';
   let avgMonthlyBillInr: number | undefined;
   let proposedCapacityKw: number | undefined;
+
+  const p = String(raw.platform || '').toLowerCase();
+  const leadSource =
+    p === 'ig' || p.includes('insta') ? 'Instagram Lead Ad' : 'Facebook Lead Ad';
+
   const noteParts: string[] = [
-    `Meta Lead Ad Form: ${integration.formName} (ID: ${raw.id})`,
+    `${leadSource} Form: ${integration.formName} (ID: ${raw.id})`,
   ];
+  if (raw.campaign_name) noteParts.push(`Campaign: ${raw.campaign_name}`);
+  if (raw.ad_name) noteParts.push(`Ad: ${raw.ad_name}`);
 
   const mappedKeys = new Set<string>();
   for (const m of integration.fieldMappings || []) {
@@ -131,20 +165,38 @@ export function mapMetaRawLeadToSolarLead(
       case 'contactPhone':
         contactPhone = contactPhone || val;
         break;
+      case 'whatsappNumber':
+        whatsappNumber = whatsappNumber || val;
+        break;
       case 'email':
         email = email || val;
         break;
       case 'address':
         address = address || val;
         break;
+      case 'locality':
+        locality = locality || val;
+        break;
       case 'city':
         city = city || val;
+        break;
+      case 'district':
+        district = district || val;
         break;
       case 'state':
         state = state || val;
         break;
       case 'pincode':
         pincode = pincode || val;
+        break;
+      case 'discomName':
+        discomName = discomName || val;
+        break;
+      case 'systemType':
+        systemType = systemType || val;
+        break;
+      case 'roofType':
+        roofType = roofType || val;
         break;
       case 'avgMonthlyBillInr': {
         const num = Number(val.replace(/[^\d.]/g, ''));
@@ -162,7 +214,6 @@ export function mapMetaRawLeadToSolarLead(
     }
   }
 
-  // Include any unmapped fields from Meta in notes so zero data is lost
   for (const item of raw.field_data || []) {
     if (!item?.name) continue;
     const keyLower = item.name.toLowerCase();
@@ -172,18 +223,36 @@ export function mapMetaRawLeadToSolarLead(
     }
   }
 
+  const normalizedSystemType: SolarLead['systemType'] = (() => {
+    const st = systemType.toLowerCase();
+    if (!st) return undefined;
+    if (st.includes('hybrid')) return 'Hybrid';
+    if (st.includes('off')) return 'Off-Grid';
+    if (st.includes('on')) return 'On-Grid';
+    noteParts.push(`System Type: ${systemType}`);
+    return undefined;
+  })();
+
   return {
-    contactName: (contactName || 'Facebook Lead').slice(0, 120),
+    contactName: (
+      contactName ||
+      (leadSource === 'Instagram Lead Ad' ? 'Instagram Lead' : 'Facebook Lead')
+    ).slice(0, 120),
     contactPhone: (contactPhone || 'N/A').slice(0, 20),
-    whatsappNumber: (contactPhone || '').slice(0, 20) || undefined,
+    whatsappNumber: (whatsappNumber || contactPhone || '').slice(0, 20) || undefined,
     email: email ? email.slice(0, 160) : undefined,
     address: address ? address.slice(0, 300) : undefined,
+    locality: locality ? locality.slice(0, 100) : undefined,
     city: city ? city.slice(0, 80) : undefined,
+    district: district ? district.slice(0, 80) : undefined,
     state: state ? state.slice(0, 80) : undefined,
     pincode: pincode ? pincode.slice(0, 10) : undefined,
+    discomName: discomName ? discomName.slice(0, 120) : undefined,
+    systemType: normalizedSystemType,
+    roofType: roofType ? roofType.slice(0, 60) : undefined,
     stageId: integration.defaultStageId,
     priority: integration.defaultPriority,
-    leadSource: 'Facebook Lead Ad',
+    leadSource,
     avgMonthlyBillInr,
     proposedCapacityKw,
     notes: noteParts.join('\n').slice(0, 3000),
@@ -198,6 +267,7 @@ export function MetaLeadsView({
   onDeleteIntegration,
   onImportMetaLeads,
 }: MetaLeadsViewProps) {
+  const [connectMode, setConnectMode] = useState<'direct' | 'webhook'>('direct');
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [metaAppId, setMetaAppId] = useState<string>(() => {
     try {
@@ -216,6 +286,7 @@ export function MetaLeadsView({
   const [accessToken, setAccessToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [hasServerToken, setHasServerToken] = useState(false);
+  const [serverFirestoreReady, setServerFirestoreReady] = useState(false);
   const [showAppSettings, setShowAppSettings] = useState<boolean>(() => {
     try {
       return !localStorage.getItem('rgp_meta_app_id');
@@ -248,9 +319,14 @@ export function MetaLeadsView({
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [lastSavedId, setLastSavedId] = useState<string>('');
+  const [capturedSample, setCapturedSample] = useState<CapturedSample | null>(null);
 
   const webhookUrl = `${window.location.origin}/api/meta/webhook`;
   const oauthRedirectUri = `${window.location.origin}/meta-oauth-callback.html`;
+
+  const getIngestWebhookUrl = (id: string) =>
+    `${window.location.origin}/api/meta/webhook/ingest/${encodeURIComponent(id)}`;
 
   useEffect(() => {
     if (!defaultStageId && stages.length > 0) {
@@ -263,6 +339,7 @@ export function MetaLeadsView({
       .then((r) => r.json())
       .then((d) => {
         setHasServerToken(Boolean(d?.hasEnvMetaToken));
+        setServerFirestoreReady(Boolean(d?.serverFirestoreReady));
         if (d?.metaAppId && !metaAppId) {
           setMetaAppId(String(d.metaAppId));
           setShowAppSettings(false);
@@ -295,12 +372,24 @@ export function MetaLeadsView({
       if (loaded.length > 0) {
         const first = loaded[0];
         setPageId(first.id);
-        setPageName(first.name);
+        setPageName(
+          first.instagramUsername
+            ? `${first.name} (IG: @${first.instagramUsername})`
+            : first.name
+        );
         if (first.access_token) setAccessToken(first.access_token);
-        setStatusMsg(`Loaded ${loaded.length} Facebook Page(s).`);
+        setStatusMsg(
+          `Loaded ${loaded.length} Facebook Page(s)${
+            first.instagramUsername
+              ? ` · Linked Instagram @${first.instagramUsername}`
+              : ''
+          }.`
+        );
         await handleLoadForms(first.id, first.access_token || activeToken);
       } else {
-        setStatusMsg('No Facebook Pages found for this token. You can still enter a Form ID manually.');
+        setStatusMsg(
+          'No Facebook Pages found for this token. You can still enter a Form ID manually or switch to Instant Webhook mode.'
+        );
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load Pages');
@@ -313,13 +402,15 @@ export function MetaLeadsView({
     const cleanAppId = metaAppId.trim();
     if (!cleanAppId) {
       setShowAppSettings(true);
-      setErrorMsg('Enter your Meta App ID first in App Settings (found at the top of your Meta App Dashboard).');
+      setErrorMsg(
+        'Enter your Meta App ID in App Settings first — or switch to the "Instant Webhook (Zero Meta App)" tab to connect FB & IG without a Meta Developer App.'
+      );
       return;
     }
     try {
       localStorage.setItem('rgp_meta_app_id', cleanAppId);
     } catch {
-      // Ignore storage errors
+      // ignore
     }
     setErrorMsg('');
     setStatusMsg('');
@@ -362,7 +453,9 @@ export function MetaLeadsView({
 
     if (!popup) {
       setBusy(null);
-      setErrorMsg('Popup was blocked by your browser. Please allow popups for this site and try again.');
+      setErrorMsg(
+        'Popup was blocked by your browser. Please allow popups for this site and try again.'
+      );
       return;
     }
 
@@ -438,7 +531,7 @@ export function MetaLeadsView({
 
   const handleLoadFormFields = async () => {
     if (!formId.trim()) {
-      setErrorMsg('Enter or select a Facebook Lead Form ID first.');
+      setErrorMsg('Enter or select a Facebook/Instagram Lead Form ID first.');
       return;
     }
     setBusy('fields');
@@ -476,9 +569,98 @@ export function MetaLeadsView({
     }
   };
 
+  const handleSubscribePage = async (targetPageId: string, tokenOverride?: string) => {
+    if (!targetPageId || targetPageId === 'manual' || targetPageId === 'webhook') {
+      return { ok: false, message: 'No Facebook Page ID to subscribe.' };
+    }
+    const res = await fetch('/api/meta/subscribe-page', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pageId: targetPageId,
+        accessToken: (tokenOverride || accessToken).trim() || undefined,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      return { ok: false, message: json.error || 'Could not subscribe Page webhook' };
+    }
+    return { ok: true, message: 'Page subscribed to real-time Facebook & Instagram leadgen webhooks!' };
+  };
+
+  const handleCaptureWebhookSample = async (targetIntegrationId: string) => {
+    setBusy(`sample_${targetIntegrationId}`);
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const res = await fetch(
+        `/api/meta/webhook/sample/${encodeURIComponent(targetIntegrationId)}`
+      );
+      const json = await res.json();
+      const sample: CapturedSample | null = json.sample || null;
+      if (!sample || !Array.isArray(sample.fields) || sample.fields.length === 0) {
+        setStatusMsg(
+          'No incoming webhook lead captured yet. Send a test lead from Pabbly/Make/Zapier (or click "Test FB" / "Test IG") and try again.'
+        );
+        return;
+      }
+      setCapturedSample(sample);
+      const intg = integrations.find((i) => i.id === targetIntegrationId);
+      if (intg) {
+        setEditingId(intg.id);
+        setConnectMode(intg.pageId === 'webhook' ? 'webhook' : 'direct');
+        setPageId(intg.pageId);
+        setPageName(intg.pageName);
+        setFormId(intg.formId);
+        setFormName(intg.formName);
+        setVerifyToken(intg.verifyToken);
+        setDefaultStageId(intg.defaultStageId);
+        setDefaultPriority(intg.defaultPriority);
+        setAutoSyncEnabled(intg.autoSyncEnabled);
+      }
+      setFieldMappings((prev) => {
+        const existingMap = new Map(
+          prev.map((m) => [m.metaFieldKey.toLowerCase(), m])
+        );
+        const merged: MetaFieldMappingItem[] = [...prev];
+        for (const f of sample.fields) {
+          if (!existingMap.has(f.key.toLowerCase())) {
+            merged.push({
+              metaFieldKey: f.key,
+              metaFieldLabel: f.label || f.key,
+              crmField: guessCrmField(f.key, f.label),
+            });
+          }
+        }
+        return merged;
+      });
+      setStatusMsg(
+        `Captured ${sample.fields.length} live field(s) from ${sample.platform}! Review your mapping below and click Update.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to capture sample fields'
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleSave = async () => {
-    if (!formId.trim() || !formName.trim()) {
-      setErrorMsg('Facebook Lead Form ID and Form Name are required.');
+    const isWebhookMode = connectMode === 'webhook';
+    const resolvedFormName = formName.trim();
+    const resolvedFormId =
+      formId.trim() ||
+      (isWebhookMode
+        ? `fb_ig_${Date.now().toString(36)}`
+        : '');
+
+    if (!resolvedFormName) {
+      setErrorMsg('Please enter a Lead Form / Campaign Name.');
+      return;
+    }
+    if (!isWebhookMode && !resolvedFormId) {
+      setErrorMsg('Facebook / Instagram Lead Form ID is required.');
       return;
     }
     if (!defaultStageId) {
@@ -489,28 +671,39 @@ export function MetaLeadsView({
     setErrorMsg('');
     setStatusMsg('');
     try {
-      await fetch('/api/meta/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          verifyToken: verifyToken.trim() || 'rgp_solar_meta_verify',
-          formId: formId.trim(),
-          pageId: pageId.trim(),
-          accessToken: accessToken.trim() || undefined,
-        }),
-      }).catch(() => {});
+      const targetPageId = isWebhookMode ? 'webhook' : pageId.trim() || 'manual';
+      const targetPageName = isWebhookMode
+        ? 'Facebook & Instagram Webhook'
+        : pageName.trim() || 'Facebook & Instagram Page';
+
+      if (!isWebhookMode) {
+        await fetch('/api/meta/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            verifyToken: verifyToken.trim() || 'rgp_solar_meta_verify',
+            formId: resolvedFormId,
+            pageId: targetPageId,
+            accessToken: accessToken.trim() || undefined,
+          }),
+        }).catch(() => {});
+      }
 
       const existing = editingId
         ? integrations.find((i) => i.id === editingId)
         : undefined;
 
-      await onSaveIntegration(
+      const savedId = await onSaveIntegration(
         {
-          pageId: pageId.trim() || 'manual',
-          pageName: pageName.trim() || 'Facebook Page',
-          formId: formId.trim(),
-          formName: formName.trim(),
-          ...(accessToken.trim() ? { accessToken: accessToken.trim() } : {}),
+          pageId: targetPageId,
+          pageName: targetPageName,
+          formId: resolvedFormId,
+          formName: resolvedFormName,
+          ...(!isWebhookMode && accessToken.trim()
+            ? { accessToken: accessToken.trim() }
+            : existing?.accessToken && !isWebhookMode
+            ? { accessToken: existing.accessToken }
+            : {}),
           verifyToken: verifyToken.trim() || 'rgp_solar_meta_verify',
           defaultStageId,
           defaultPriority,
@@ -521,7 +714,30 @@ export function MetaLeadsView({
         },
         editingId
       );
-      setStatusMsg('Facebook Lead Form connected and field mapping saved!');
+
+      let subNote = '';
+      if (
+        !isWebhookMode &&
+        targetPageId !== 'manual' &&
+        (accessToken.trim() || existing?.accessToken)
+      ) {
+        const sub = await handleSubscribePage(
+          targetPageId,
+          accessToken.trim() || existing?.accessToken
+        );
+        subNote = sub.ok
+          ? ' · Page subscribed for real-time FB & IG lead webhooks!'
+          : ` · Note: ${sub.message}`;
+      }
+
+      if (typeof savedId === 'string' && savedId) {
+        setLastSavedId(savedId);
+      }
+      setStatusMsg(
+        isWebhookMode
+          ? 'Instant FB & IG Webhook saved! Copy your Webhook URL on the right and paste it into Pabbly / Make / Zapier.'
+          : `Facebook & Instagram Lead Form connected and field mapping saved!${subNote}`
+      );
       setEditingId(undefined);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save integration');
@@ -550,7 +766,7 @@ export function MetaLeadsView({
       const imported = await onImportMetaLeads(integration, rawLeads);
       setStatusMsg(
         imported > 0
-          ? `Imported ${imported} new lead(s) from "${integration.formName}"!`
+          ? `Imported ${imported} new FB/IG lead(s) from "${integration.formName}"!`
           : `Checked ${rawLeads.length} lead(s) — all already synced to CRM.`
       );
     } catch (err) {
@@ -560,31 +776,72 @@ export function MetaLeadsView({
     }
   };
 
-  const handleTestLead = async (integration: MetaIntegration) => {
-    setBusy(`test_${integration.id}`);
+  const handleTestLiveWebhook = async (
+    integration: MetaIntegration,
+    platform: 'fb' | 'ig'
+  ) => {
+    setBusy(`test_${platform}_${integration.id}`);
     setErrorMsg('');
     setStatusMsg('');
     try {
-      const sample: MetaRawLead = {
-        id: `test_${Date.now()}`,
-        created_time: new Date().toISOString(),
-        field_data: [
-          { name: 'full_name', values: ['Karthik Subramanian (Meta Test)'] },
-          { name: 'phone_number', values: ['+919876543210'] },
-          { name: 'email', values: ['karthik.meta@example.com'] },
-          { name: 'city', values: ['Chennai'] },
-          { name: 'street_address', values: ['12 Anna Nagar East'] },
-          { name: 'post_code', values: ['600102'] },
-        ],
+      const isIg = platform === 'ig';
+      const payload = {
+        lead_id: `test_${platform}_${Date.now()}`,
+        platform,
+        campaign_name: isIg ? 'IG Solar Subsidy Reel' : 'FB Rooftop Solar Ad',
+        ad_name: isIg ? 'Instagram Instant Form' : 'Facebook 3kW Solar Offer',
+        full_name: isIg
+          ? 'Priya Krishnan (Instagram Test)'
+          : 'Karthik Subramanian (Facebook Test)',
+        phone_number: isIg ? '+919840112233' : '+919876543210',
+        email: isIg ? 'priya.ig@example.com' : 'karthik.fb@example.com',
+        city: isIg ? 'Coimbatore' : 'Chennai',
+        street_address: isIg ? '45 RS Puram' : '12 Anna Nagar East',
+        post_code: isIg ? '641002' : '600102',
+        monthly_eb_bill: isIg ? '4500' : '6000',
       };
-      const imported = await onImportMetaLeads(integration, [sample]);
-      setStatusMsg(
-        imported > 0
-          ? 'Test lead mapped and added to your Leads Pipeline!'
-          : 'Test lead processed.'
-      );
+
+      const res = await fetch(getIngestWebhookUrl(integration.id), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Webhook test failed');
+
+      if (json.ingested === 'firestore_24x7') {
+        setStatusMsg(
+          `24/7 Server Webhook verified! ${
+            isIg ? 'Instagram' : 'Facebook'
+          } test lead was mapped and saved directly to your Leads Pipeline.`
+        );
+      } else {
+        // Local dev fallback: import via client directly
+        const sample: MetaRawLead = {
+          id: payload.lead_id,
+          created_time: new Date().toISOString(),
+          platform,
+          campaign_name: payload.campaign_name,
+          ad_name: payload.ad_name,
+          field_data: [
+            { name: 'full_name', values: [payload.full_name] },
+            { name: 'phone_number', values: [payload.phone_number] },
+            { name: 'email', values: [payload.email] },
+            { name: 'city', values: [payload.city] },
+            { name: 'street_address', values: [payload.street_address] },
+            { name: 'post_code', values: [payload.post_code] },
+            { name: 'monthly_eb_bill', values: [payload.monthly_eb_bill] },
+          ],
+        };
+        await onImportMetaLeads(integration, [sample]);
+        setStatusMsg(
+          `${isIg ? 'Instagram' : 'Facebook'} test lead mapped and added to your Leads Pipeline!`
+        );
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to import test lead');
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to send test lead'
+      );
     } finally {
       setBusy(null);
     }
@@ -596,18 +853,28 @@ export function MetaLeadsView({
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Facebook className="h-5 w-5 text-blue-600" />
-            Facebook / Meta Lead Ads Integration
+            <span className="inline-flex items-center gap-1 text-blue-600">
+              <Facebook className="h-5 w-5" />
+              <Instagram className="h-5 w-5 text-pink-600" />
+            </span>
+            Facebook &amp; Instagram Lead Ads Integration
           </h2>
           <p className="text-xs text-slate-500">
-            Connect your Facebook Ad Lead Form, map form questions to CRM fields, and receive leads instantly via Webhook &amp; Live Sync.
+            Connect Facebook &amp; Instagram Instant Forms, map questions to Solar CRM fields, and receive leads automatically 24/7 when submitted.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {serverFirestoreReady && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+              <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
+              24/7 Server Webhook Live
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800">
             <Zap className="h-3.5 w-3.5 text-blue-600" />
-            {integrations.filter((i) => i.autoSyncEnabled).length} Instant Sync Active
+            {integrations.filter((i) => i.autoSyncEnabled).length} Active Form
+            {integrations.filter((i) => i.autoSyncEnabled).length === 1 ? '' : 's'}
           </span>
         </div>
       </div>
@@ -624,17 +891,22 @@ export function MetaLeadsView({
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left: Connect & Field Mapping */}
-        <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between">
+        {/* Left: Connect Form & Map Fields */}
+        <div className="lg:col-span-7 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Link2 className="h-4 w-4 text-amber-600" />
-              {editingId ? 'Edit Connected Lead Form' : 'Connect Facebook Lead Form'}
+              <Link2 className="h-4 w-4 text-blue-600" />
+              {editingId
+                ? 'Edit Connected FB / IG Form'
+                : 'Connect Facebook & Instagram Lead Form'}
             </h3>
             {editingId && (
               <button
                 type="button"
-                onClick={() => setEditingId(undefined)}
+                onClick={() => {
+                  setEditingId(undefined);
+                  setCapturedSample(null);
+                }}
                 className="text-xs font-semibold text-slate-500 hover:text-slate-800"
               >
                 Cancel Edit
@@ -642,273 +914,395 @@ export function MetaLeadsView({
             )}
           </div>
 
-          {/* Step 1: One-Click Facebook Popup + Collapsible App Settings */}
-          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <Facebook className="h-4 w-4 text-blue-600" />
-                    Quick Connect via Facebook
-                    {metaAppId.trim() && (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                        App Configured
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-600">
-                    Opens Meta&apos;s popup to pick your Facebook Page &amp; auto-load your Lead Forms.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAppSettings((v) => !v)}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-blue-50"
-                  >
-                    <Settings className="h-3.5 w-3.5 text-slate-500" />
-                    App Settings
-                    {showAppSettings ? (
-                      <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy === 'oauth' || busy === 'pages'}
-                    onClick={handleConnectFacebookPopup}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#1877F2] px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-[#166FE5] disabled:opacity-50"
-                  >
-                    <Facebook className="h-4 w-4" />
-                    {busy === 'oauth' ? 'Waiting for Facebook...' : 'Connect with Facebook'}
-                  </button>
-                </div>
-              </div>
+          {/* Mode Selector Tabs */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setConnectMode('direct')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                connectMode === 'direct'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Facebook className="h-3.5 w-3.5 text-blue-600" />
+              Direct Meta API (FB &amp; IG)
+            </button>
+            <button
+              type="button"
+              onClick={() => setConnectMode('webhook')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                connectMode === 'webhook'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Webhook className="h-3.5 w-3.5 text-emerald-600" />
+              Instant Webhook (No Meta App)
+            </button>
+          </div>
 
-              {showAppSettings && (
-                <div className="space-y-3 border-t border-blue-200/70 pt-3">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
-                        Meta App ID
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. 1234567890123456"
-                        value={metaAppId}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setMetaAppId(val);
-                          try {
-                            localStorage.setItem('rgp_meta_app_id', val.trim());
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
-                        Login Config ID <span className="font-normal lowercase text-slate-400">(config_id)</span>
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Facebook Login for Business ID"
-                        value={metaConfigId}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setMetaConfigId(val);
-                          try {
-                            localStorage.setItem('rgp_meta_config_id', val.trim());
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
-                        Valid OAuth Redirect URI (add in Meta App → Facebook Login)
-                      </label>
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="text"
-                          readOnly
-                          value={oauthRedirectUri}
-                          className="h-8 flex-1 rounded-lg border border-blue-200 bg-white px-2 font-mono text-[10px] text-slate-700"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => copyText('oauth_uri', oauthRedirectUri)}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
-                        >
-                          <Copy className="h-3 w-3" />
-                          {copiedField === 'oauth_uri' ? 'Copied' : 'Copy'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
+          {connectMode === 'direct' ? (
+            /* Direct Meta API Mode */
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-semibold text-slate-700">
-                        Or Paste Facebook Page / User / System Token Manually
-                      </label>
-                      {hasServerToken && (
-                        <span className="text-[10px] font-semibold text-emerald-700">
-                          Server token detected (optional to override)
+                    <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Facebook className="h-4 w-4 text-blue-600" />
+                      <Instagram className="h-4 w-4 text-pink-600" />
+                      Connect Facebook &amp; Linked Instagram
+                      {metaAppId.trim() && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          App Configured
                         </span>
                       )}
                     </div>
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
+                    <p className="text-[11px] text-slate-600">
+                      Instagram Lead Ads run under your linked Facebook Page — connecting your Page automatically covers both Facebook &amp; Instagram forms.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAppSettings((v) => !v)}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-blue-50"
+                    >
+                      <Settings className="h-3.5 w-3.5 text-slate-500" />
+                      App Settings
+                      {showAppSettings ? (
+                        <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy === 'oauth' || busy === 'pages'}
+                      onClick={handleConnectFacebookPopup}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#1877F2] px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-[#166FE5] disabled:opacity-50"
+                    >
+                      <Facebook className="h-4 w-4" />
+                      {busy === 'oauth' ? 'Waiting for Facebook...' : 'Connect with Facebook'}
+                    </button>
+                  </div>
+                </div>
+
+                {showAppSettings && (
+                  <div className="space-y-3 border-t border-blue-200/70 pt-3">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                          Meta App ID
+                        </label>
                         <input
-                          type={showToken ? 'text' : 'password'}
-                          placeholder={
-                            hasServerToken
-                              ? 'Leave blank to use server token, or paste Page Token...'
-                              : 'Paste Facebook Page / User / System Token (EAA...)'
-                          }
-                          value={accessToken}
-                          onChange={(e) => setAccessToken(e.target.value)}
-                          className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-3 pr-9 text-xs text-slate-800"
+                          type="text"
+                          placeholder="e.g. 1234567890123456"
+                          value={metaAppId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setMetaAppId(val);
+                            try {
+                              localStorage.setItem('rgp_meta_app_id', val.trim());
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
                         />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                          Login Config ID{' '}
+                          <span className="font-normal lowercase text-slate-400">
+                            (config_id)
+                          </span>
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Facebook Login for Business ID"
+                          value={metaConfigId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setMetaConfigId(val);
+                            try {
+                              localStorage.setItem('rgp_meta_config_id', val.trim());
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          className="h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-800"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-600">
+                          Valid OAuth Redirect URI
+                        </label>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            readOnly
+                            value={oauthRedirectUri}
+                            className="h-8 flex-1 rounded-lg border border-blue-200 bg-white px-2 font-mono text-[10px] text-slate-700"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => copyText('oauth_uri', oauthRedirectUri)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+                          >
+                            <Copy className="h-3 w-3" />
+                            {copiedField === 'oauth_uri' ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 flex items-center justify-between">
+                        <label className="text-[11px] font-semibold text-slate-700">
+                          Or Paste Permanent System User / Page Access Token Directly
+                        </label>
+                        {hasServerToken && (
+                          <span className="text-[10px] font-semibold text-emerald-700">
+                            Server token detected
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <input
+                            type={showToken ? 'text' : 'password'}
+                            placeholder="Paste Facebook Page or Business System User Token (EAA...)"
+                            value={accessToken}
+                            onChange={(e) => setAccessToken(e.target.value)}
+                            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-3 pr-9 text-xs text-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowToken((v) => !v)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          >
+                            {showToken ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setShowToken((v) => !v)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          disabled={busy === 'pages'}
+                          onClick={() => handleLoadPages()}
+                          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                         >
-                          {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${busy === 'pages' ? 'animate-spin' : ''}`}
+                          />
+                          Load Pages
                         </button>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busy === 'pages'}
-                        onClick={() => handleLoadPages()}
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${busy === 'pages' ? 'animate-spin' : ''}`} />
-                        Load Pages
-                      </button>
                     </div>
+                  </div>
+                )}
+              </div>
+
+              {pages.length > 0 && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Facebook Page (incl. linked Instagram)
+                    </label>
+                    <select
+                      value={pageId}
+                      onChange={(e) => {
+                        const p = pages.find((pg) => pg.id === e.target.value);
+                        if (p) {
+                          setPageId(p.id);
+                          setPageName(
+                            p.instagramUsername
+                              ? `${p.name} (IG: @${p.instagramUsername})`
+                              : p.name
+                          );
+                          if (p.access_token) setAccessToken(p.access_token);
+                          void handleLoadForms(p.id, p.access_token);
+                        }
+                      }}
+                      className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
+                    >
+                      {pages.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                          {p.instagramUsername ? ` · IG @${p.instagramUsername}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Lead Ad Form (FB &amp; IG)
+                    </label>
+                    <select
+                      value={formId}
+                      onChange={(e) => {
+                        const f = forms.find((fm) => fm.id === e.target.value);
+                        if (f) {
+                          setFormId(f.id);
+                          setFormName(f.name);
+                          if (Array.isArray(f.questions) && f.questions.length > 0) {
+                            setFieldMappings(
+                              f.questions.map((q) => ({
+                                metaFieldKey: q.key,
+                                metaFieldLabel: q.label || q.key,
+                                crmField: guessCrmField(q.key, q.label),
+                              }))
+                            );
+                          }
+                        }
+                      }}
+                      className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
+                    >
+                      {forms.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name} ({f.leads_count ?? 0} leads)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Form ID *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 123456789012345"
+                    value={formId}
+                    onChange={(e) => setFormId(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Form Name *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Solar 3kW Subsidy Ad"
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    disabled={busy === 'fields' || !formId.trim()}
+                    onClick={handleLoadFormFields}
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {busy === 'fields' ? 'Fetching...' : 'Fetch Form Fields'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Zero-Meta-App Instant Webhook Mode (Pabbly / Make / Zapier) */
+            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <Webhook className="h-4 w-4 text-emerald-600" />
+                  Zero-Meta-App Setup (Works with Pabbly Connect, Make &amp; Zapier — Just Like Zoho)
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  <strong>1.</strong> Name your Facebook/Instagram campaign below and click <strong>Save &amp; Generate Webhook URL</strong>.{' '}
+                  <strong>2.</strong> In Pabbly Connect / Make / Zapier, connect <strong>Facebook Lead Ads</strong> (1-click login, pick your Page &amp; FB/IG Form) and set the Action to <strong>Webhook POST (JSON)</strong> using the generated URL.{' '}
+                  <strong>3.</strong> Click <strong>Capture Fields</strong> to auto-map every question — leads arrive in CRM 24/7 instantly!
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Lead Form / Campaign Name *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. RGP Solar 3kW FB & IG Lead Form"
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-emerald-200 bg-white px-3 text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Optional Form Slug / ID
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Auto-generated if left blank"
+                    value={formId}
+                    onChange={(e) => setFormId(e.target.value)}
+                    className="h-9 w-full rounded-xl border border-emerald-200 bg-white px-3 text-xs text-slate-800"
+                  />
+                </div>
+              </div>
+
+              {(editingId || lastSavedId) && (
+                <div className="rounded-xl border border-emerald-200 bg-white p-2.5 space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">
+                    Your Instant FB &amp; IG Webhook URL (POST JSON)
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      readOnly
+                      value={getIngestWebhookUrl(editingId || lastSavedId)}
+                      className="h-8 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 font-mono text-[11px] text-slate-800"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          'ingest_top',
+                          getIngestWebhookUrl(editingId || lastSavedId)
+                        )
+                      }
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {copiedField === 'ingest_top' ? 'Copied' : 'Copy'}
+                    </button>
                   </div>
                 </div>
               )}
             </div>
-
-            {pages.length > 0 && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Facebook Page
-                  </label>
-                  <select
-                    value={pageId}
-                    onChange={(e) => {
-                      const p = pages.find((pg) => pg.id === e.target.value);
-                      if (p) {
-                        setPageId(p.id);
-                        setPageName(p.name);
-                        if (p.access_token) setAccessToken(p.access_token);
-                        void handleLoadForms(p.id, p.access_token);
-                      }
-                    }}
-                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
-                  >
-                    {pages.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                    Lead Ad Form
-                  </label>
-                  <select
-                    value={formId}
-                    onChange={(e) => {
-                      const f = forms.find((fm) => fm.id === e.target.value);
-                      if (f) {
-                        setFormId(f.id);
-                        setFormName(f.name);
-                        if (Array.isArray(f.questions) && f.questions.length > 0) {
-                          setFieldMappings(
-                            f.questions.map((q) => ({
-                              metaFieldKey: q.key,
-                              metaFieldLabel: q.label || q.key,
-                              crmField: guessCrmField(q.key, q.label),
-                            }))
-                          );
-                        }
-                      }
-                    }}
-                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
-                  >
-                    {forms.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name} ({f.leads_count ?? 0} leads)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Form ID *
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 123456789012345"
-                  value={formId}
-                  onChange={(e) => setFormId(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                  Form Name *
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Solar 3kW Subsidy Ad"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
-                />
-              </div>
-              <div className="flex items-end">
-                <button
-                  type="button"
-                  disabled={busy === 'fields' || !formId.trim()}
-                  onClick={handleLoadFormFields}
-                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {busy === 'fields' ? 'Fetching...' : 'Fetch Form Fields'}
-                </button>
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* Step 2: Field Mapping */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                Field Mapping (Facebook Form → Solar CRM)
+                Field Mapping (Facebook / Instagram Form → Solar CRM)
               </h4>
               <span className="text-[11px] text-slate-500">
-                Unmapped fields are saved in Lead Notes
+                Unmapped answers are automatically saved in Lead Notes
               </span>
             </div>
+
+            {capturedSample && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-900">
+                <strong>Latest Live Submission ({capturedSample.platform}):</strong>{' '}
+                {capturedSample.fields
+                  .slice(0, 5)
+                  .map((f) => `${f.key}="${f.sampleValue}"`)
+                  .join(' · ')}
+              </div>
+            )}
 
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
               {fieldMappings.map((m, idx) => (
@@ -934,7 +1328,7 @@ export function MetaLeadsView({
                       };
                       setFieldMappings(next);
                     }}
-                    className="h-8 min-w-[200px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800"
+                    className="h-8 min-w-[210px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800"
                   >
                     {CRM_LEAD_FIELD_OPTIONS.map((opt) => (
                       <option key={opt.key} value={opt.key}>
@@ -960,21 +1354,23 @@ export function MetaLeadsView({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <input
                 type="text"
-                placeholder="Meta key (e.g. monthly_eb_bill)"
+                placeholder="FB / IG field key (e.g. monthly_eb_bill)"
                 value={customKey}
                 onChange={(e) => setCustomKey(e.target.value)}
                 className="h-8 min-w-[150px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
               />
               <input
                 type="text"
-                placeholder="Display label"
+                placeholder="Question label"
                 value={customLabel}
                 onChange={(e) => setCustomLabel(e.target.value)}
                 className="h-8 min-w-[140px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
               />
               <select
                 value={customCrmField}
-                onChange={(e) => setCustomCrmField(e.target.value as CrmLeadFieldKey)}
+                onChange={(e) =>
+                  setCustomCrmField(e.target.value as CrmLeadFieldKey)
+                }
                 className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800"
               >
                 {CRM_LEAD_FIELD_OPTIONS.map((opt) => (
@@ -1047,7 +1443,7 @@ export function MetaLeadsView({
                   onChange={(e) => setAutoSyncEnabled(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-amber-600"
                 />
-                Instant Auto-Sync
+                24/7 Instant Auto-Sync
               </label>
             </div>
           </div>
@@ -1064,20 +1460,205 @@ export function MetaLeadsView({
                 ? 'Saving Connection...'
                 : editingId
                 ? 'Update Connected Form'
-                : 'Save & Connect Facebook Lead Form'}
+                : connectMode === 'webhook'
+                ? 'Save & Generate Instant Webhook URL'
+                : 'Save, Subscribe Page & Connect FB/IG Form'}
             </button>
           )}
         </div>
 
-        {/* Right: Instant Webhook & Connected Forms */}
+        {/* Right: Connected Forms & Native Meta Webhook Details */}
         <div className="lg:col-span-5 space-y-4">
+          {/* Connected Forms */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">
+              Connected FB &amp; IG Lead Forms ({integrations.length})
+            </h3>
+
+            {integrations.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                No Facebook / Instagram Lead Forms connected yet. Configure and save a form on the left.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {integrations.map((intg) => {
+                  const ingestUrl = getIngestWebhookUrl(intg.id);
+                  const isWebhookOnly = intg.pageId === 'webhook';
+                  return (
+                    <div
+                      key={intg.id}
+                      className="rounded-xl border border-slate-200 p-3 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900">
+                              {intg.formName}
+                            </span>
+                            {intg.autoSyncEnabled && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                <CheckCircle2 className="h-3 w-3" />
+                                24/7 Live
+                              </span>
+                            )}
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {isWebhookOnly ? 'Instant Webhook' : 'Direct Meta API'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {intg.pageName}
+                            {!isWebhookOnly ? ` · Form ID: ${intg.formId}` : ''}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Synced leads: {intg.syncedLeadIds?.length || 0}
+                            {intg.lastSyncedAt
+                              ? ` · Last sync: ${new Date(
+                                  intg.lastSyncedAt
+                                ).toLocaleString('en-IN')}`
+                              : ''}
+                          </div>
+                        </div>
+
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteIntegration(intg.id)}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title="Disconnect form"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Per-Form Instant Webhook URL (for Pabbly / Make / Zapier / Custom) */}
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2 space-y-1">
+                        <div className="text-[10px] font-semibold uppercase text-slate-500">
+                          Instant Lead Webhook URL (FB &amp; IG POST JSON)
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            readOnly
+                            value={ingestUrl}
+                            className="h-7 flex-1 rounded border border-slate-200 bg-white px-2 font-mono text-[10px] text-slate-700"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => copyText(`wh_${intg.id}`, ingestUrl)}
+                            className="inline-flex h-7 items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Copy className="h-3 w-3" />
+                            {copiedField === `wh_${intg.id}` ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!isWebhookOnly && (
+                          <button
+                            type="button"
+                            disabled={busy === `sync_${intg.id}`}
+                            onClick={() => handleSyncNow(intg)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${
+                                busy === `sync_${intg.id}` ? 'animate-spin' : ''
+                              }`}
+                            />
+                            Sync Now
+                          </button>
+                        )}
+                        {!isWebhookOnly && intg.pageId !== 'manual' && (
+                          <button
+                            type="button"
+                            disabled={busy === `sub_${intg.id}`}
+                            onClick={async () => {
+                              setBusy(`sub_${intg.id}`);
+                              setErrorMsg('');
+                              setStatusMsg('');
+                              const r = await handleSubscribePage(
+                                intg.pageId,
+                                intg.accessToken
+                              );
+                              if (r.ok) setStatusMsg(r.message);
+                              else setErrorMsg(r.message);
+                              setBusy(null);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                          >
+                            <Radio className="h-3 w-3" />
+                            Subscribe Page
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy === `sample_${intg.id}`}
+                          onClick={() => handleCaptureWebhookSample(intg.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          Capture Fields
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy === `test_fb_${intg.id}`}
+                          onClick={() => handleTestLiveWebhook(intg, 'fb')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          <Facebook className="h-3 w-3 text-blue-600" />
+                          Test FB
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy === `test_ig_${intg.id}`}
+                          onClick={() => handleTestLiveWebhook(intg, 'ig')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          <Instagram className="h-3 w-3 text-pink-600" />
+                          Test IG
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingId(intg.id);
+                            setConnectMode(isWebhookOnly ? 'webhook' : 'direct');
+                            setPageId(intg.pageId);
+                            setPageName(intg.pageName);
+                            setFormId(intg.formId);
+                            setFormName(intg.formName);
+                            setAccessToken(intg.accessToken || '');
+                            setVerifyToken(intg.verifyToken);
+                            setDefaultStageId(intg.defaultStageId);
+                            setDefaultPriority(intg.defaultPriority);
+                            setAutoSyncEnabled(intg.autoSyncEnabled);
+                            setFieldMappings(
+                              intg.fieldMappings?.length
+                                ? intg.fieldMappings
+                                : DEFAULT_META_FIELDS
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Edit Mapping
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Native Meta App Dashboard Webhook Setup */}
           <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-4 shadow-2xs space-y-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Webhook className="h-4 w-4 text-blue-600" />
-              Instant Webhook Setup (Meta App Dashboard)
+              Meta App Dashboard Webhook (Direct API Mode)
             </h3>
             <p className="text-[11px] text-slate-600">
-              In your Meta App → <strong>Webhooks → Page → leadgen</strong>, paste this Callback URL and Verify Token to receive leads the moment a customer submits your ad form:
+              If using <strong>Direct Meta API</strong>, paste this Callback URL &amp; Verify Token in Meta App → <strong>Webhooks → Page → leadgen</strong>. It receives both <strong>Facebook</strong> &amp; <strong>Instagram</strong> Instant Form leads 24/7 even when the CRM is closed:
             </p>
 
             <div className="space-y-2">
@@ -1125,106 +1706,6 @@ export function MetaLeadsView({
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* Connected Forms */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">
-              Connected Lead Forms ({integrations.length})
-            </h3>
-
-            {integrations.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-                No Facebook Lead Forms connected yet. Configure and save a form on the left.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {integrations.map((intg) => (
-                  <div
-                    key={intg.id}
-                    className="rounded-xl border border-slate-200 p-3 space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900">
-                            {intg.formName}
-                          </span>
-                          {intg.autoSyncEnabled && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Live
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {intg.pageName} · Form ID: {intg.formId}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          Synced leads: {intg.syncedLeadIds?.length || 0}
-                          {intg.lastSyncedAt
-                            ? ` · Last sync: ${new Date(intg.lastSyncedAt).toLocaleString('en-IN')}`
-                            : ''}
-                        </div>
-                      </div>
-
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteIntegration(intg.id)}
-                          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          title="Disconnect form"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={busy === `sync_${intg.id}`}
-                        onClick={() => handleSyncNow(intg)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                      >
-                        <RefreshCw
-                          className={`h-3 w-3 ${busy === `sync_${intg.id}` ? 'animate-spin' : ''}`}
-                        />
-                        Sync Leads Now
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy === `test_${intg.id}`}
-                        onClick={() => handleTestLead(intg)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Sparkles className="h-3 w-3 text-amber-600" />
-                        Test Mapping
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingId(intg.id);
-                          setPageId(intg.pageId);
-                          setPageName(intg.pageName);
-                          setFormId(intg.formId);
-                          setFormName(intg.formName);
-                          setAccessToken(intg.accessToken || '');
-                          setVerifyToken(intg.verifyToken);
-                          setDefaultStageId(intg.defaultStageId);
-                          setDefaultPriority(intg.defaultPriority);
-                          setAutoSyncEnabled(intg.autoSyncEnabled);
-                          setFieldMappings(intg.fieldMappings || DEFAULT_META_FIELDS);
-                        }}
-                        className="text-[11px] font-semibold text-amber-700 hover:underline"
-                      >
-                        Edit Mapping
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </div>

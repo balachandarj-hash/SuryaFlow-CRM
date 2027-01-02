@@ -444,6 +444,8 @@ export const LEAD_SOURCES = [
   'Walk-in',
   'Referral',
   'Website',
+  'Facebook Lead Ad',
+  'Instagram Lead Ad',
   'Meta / Instagram Ads',
   'Google Ads',
   'WhatsApp',
@@ -1172,26 +1174,38 @@ export interface MiscExpense {
 export type CrmLeadFieldKey =
   | 'contactName'
   | 'contactPhone'
+  | 'whatsappNumber'
   | 'email'
   | 'address'
+  | 'locality'
   | 'city'
+  | 'district'
   | 'state'
   | 'pincode'
+  | 'discomName'
   | 'avgMonthlyBillInr'
   | 'proposedCapacityKw'
+  | 'systemType'
+  | 'roofType'
   | 'notes'
   | 'ignore';
 
 export const CRM_LEAD_FIELD_OPTIONS: { key: CrmLeadFieldKey; label: string }[] = [
   { key: 'contactName', label: 'Contact Name (Required)' },
   { key: 'contactPhone', label: 'Phone Number (Required)' },
+  { key: 'whatsappNumber', label: 'WhatsApp Number' },
   { key: 'email', label: 'Email' },
   { key: 'address', label: 'Street Address' },
+  { key: 'locality', label: 'Locality / Area' },
   { key: 'city', label: 'City' },
+  { key: 'district', label: 'District' },
   { key: 'state', label: 'State' },
   { key: 'pincode', label: 'Pincode' },
+  { key: 'discomName', label: 'DISCOM / Electricity Board' },
   { key: 'avgMonthlyBillInr', label: 'Monthly EB Bill (₹)' },
   { key: 'proposedCapacityKw', label: 'Proposed Capacity (kW)' },
+  { key: 'systemType', label: 'System Type (On-Grid / Hybrid / Off-Grid)' },
+  { key: 'roofType', label: 'Roof Type' },
   { key: 'notes', label: 'Append to Notes' },
   { key: 'ignore', label: '— Ignore Field —' },
 ];
