@@ -35,12 +35,25 @@ service cloud.firestore {
       return isAuthenticated() && (request.auth.uid == ownerId || isActiveMemberOf(ownerId));
     }
 
+    function checkRolePermData(roleData, ownerId, moduleKey, action) {
+      return roleData.ownerId == ownerId
+        && roleData.permissions is map
+        && moduleKey in roleData.permissions
+        && roleData.permissions[moduleKey] is map
+        && action in roleData.permissions[moduleKey]
+        && roleData.permissions[moduleKey][action] == true;
+    }
+
     function checkMemberRolePerm(accessData, ownerId, moduleKey, action) {
       return isAccessValid(accessData, ownerId)
         && accessData.roleId is string
         && exists(/databases/$(database)/documents/roles/$(accessData.roleId))
-        && get(/databases/$(database)/documents/roles/$(accessData.roleId)).data.ownerId == ownerId
-        && get(/databases/$(database)/documents/roles/$(accessData.roleId)).data.permissions.get(moduleKey, {'visible': false, 'read': false, 'create': false, 'edit': false, 'delete': false})[action] == true;
+        && checkRolePermData(
+          get(/databases/$(database)/documents/roles/$(accessData.roleId)).data,
+          ownerId,
+          moduleKey,
+          action
+        );
     }
 
     function hasModulePerm(ownerId, moduleKey, action) {
