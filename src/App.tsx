@@ -34,6 +34,7 @@ import {
   CalendarCheck,
   IndianRupee,
   Link2,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   OperationType,
@@ -92,6 +93,7 @@ import { UsersView } from './components/UsersView';
 import { AttendanceView } from './components/AttendanceView';
 import { PayslipsView } from './components/PayslipsView';
 import { ExpensesView } from './components/ExpensesView';
+import { GstProfitLossView } from './components/GstProfitLossView';
 import {
   MetaLeadsView,
   MetaRawLead,
@@ -111,6 +113,7 @@ type ActiveModule =
   | 'invoices'
   | 'purchases'
   | 'expenses'
+  | 'gst_pnl'
   | 'attendance'
   | 'payslips'
   | 'users';
@@ -2892,6 +2895,8 @@ export default function App() {
           ? 'attendance'
           : activeModule === 'meta_leads'
           ? 'pipeline'
+          : activeModule === 'gst_pnl'
+          ? 'invoices'
           : activeModule;
       if (!effectivePermissions[permKey]?.visible) {
         const order: ActiveModule[] = [
@@ -2904,6 +2909,7 @@ export default function App() {
           'invoices',
           'purchases',
           'expenses',
+          'gst_pnl',
           'attendance',
           'payslips',
           'users',
@@ -2916,6 +2922,8 @@ export default function App() {
                 ? 'attendance'
                 : m === 'meta_leads'
                 ? 'pipeline'
+                : m === 'gst_pnl'
+                ? 'invoices'
                 : m
             ]?.visible
         );
@@ -2955,6 +2963,7 @@ export default function App() {
     invoices: 'Invoices',
     purchases: 'Purchases',
     expenses: 'Misc. Expenses',
+    gst_pnl: 'GST & P&L',
     attendance: 'Attendance & Payroll',
     payslips: 'Payslips',
     users: 'Staffs & Roles',
@@ -2969,7 +2978,8 @@ export default function App() {
     activeModule === 'receipts' ||
     activeModule === 'invoices' ||
     activeModule === 'purchases' ||
-    activeModule === 'expenses';
+    activeModule === 'expenses' ||
+    activeModule === 'gst_pnl';
   const isHrActive =
     activeModule === 'attendance' ||
     activeModule === 'payslips' ||
@@ -3203,7 +3213,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveModule('expenses')}
-                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                  className={`flex flex-1 shrink-0 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
                     activeModule === 'expenses'
                       ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-slate-600'
@@ -3211,6 +3221,20 @@ export default function App() {
                 >
                   <IndianRupee className="h-3.5 w-3.5" />
                   Expenses ({miscExpenses.length})
+                </button>
+              )}
+              {effectivePermissions.invoices.visible && (
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('gst_pnl')}
+                  className={`flex flex-1 shrink-0 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                    activeModule === 'gst_pnl'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  GST &amp; P&amp;L
                 </button>
               )}
             </div>
@@ -3546,6 +3570,25 @@ export default function App() {
                             </span>
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
                               {miscExpenses.length}
+                            </span>
+                          </button>
+                        )}
+                        {effectivePermissions.invoices.visible && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModule('gst_pnl');
+                              setOpenMenu(null);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                              activeModule === 'gst_pnl'
+                                ? 'bg-amber-50 text-amber-700 font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <FileSpreadsheet className="h-4 w-4" />
+                              GST &amp; P&amp;L Statement
                             </span>
                           </button>
                         )}
@@ -3958,6 +4001,16 @@ export default function App() {
             canDelete={effectivePermissions.expenses.delete}
             onSaveExpense={handleSaveExpense}
             onDeleteExpense={handleDeleteExpense}
+          />
+        )}
+
+        {activeModule === 'gst_pnl' && effectivePermissions.invoices.visible && (
+          <GstProfitLossView
+            invoices={invoices}
+            receipts={receipts}
+            purchases={purchases}
+            expenses={miscExpenses}
+            payrollRecords={payrollRecords}
           />
         )}
 
