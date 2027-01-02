@@ -46,13 +46,18 @@ service cloud.firestore {
 
     function checkMemberRolePerm(accessData, ownerId, moduleKey, action) {
       return isAccessValid(accessData, ownerId)
-        && accessData.roleId is string
-        && exists(/databases/$(database)/documents/roles/$(accessData.roleId))
-        && checkRolePermData(
-          get(/databases/$(database)/documents/roles/$(accessData.roleId)).data,
-          ownerId,
-          moduleKey,
-          action
+        && (
+          accessData.roleName == 'Administrator'
+          || (
+            accessData.roleId is string
+            && exists(/databases/$(database)/documents/roles/$(accessData.roleId))
+            && checkRolePermData(
+              get(/databases/$(database)/documents/roles/$(accessData.roleId)).data,
+              ownerId,
+              moduleKey,
+              action
+            )
+          )
         );
     }
 

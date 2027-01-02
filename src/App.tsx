@@ -1520,14 +1520,22 @@ export default function App() {
           if (data.inverterBrand) newLeadPayload.inverterBrand = data.inverterBrand;
           if (data.structureType) newLeadPayload.structureType = data.structureType;
 
-          const newLeadRef = await addDoc(collection(db, 'leads'), newLeadPayload);
-          resolvedLeadId = newLeadRef.id;
+          try {
+            const newLeadRef = await addDoc(collection(db, 'leads'), newLeadPayload);
+            resolvedLeadId = newLeadRef.id;
+          } catch (leadErr) {
+            console.warn('[quote-lead-create] Could not auto-create lead:', leadErr);
+          }
         }
-        cleanPayload.leadId = resolvedLeadId;
+        if (resolvedLeadId) {
+          cleanPayload.leadId = resolvedLeadId;
+        }
       }
 
       let savedId = existingId;
       if (existingId) {
+        delete cleanPayload.ownerId;
+        delete cleanPayload.createdAt;
         await updateDoc(doc(db, 'quotations', existingId), {
           ...cleanPayload,
           updatedAt: now,
@@ -1543,11 +1551,15 @@ export default function App() {
       }
 
       if (resolvedLeadId) {
-        await updateDoc(doc(db, 'leads', resolvedLeadId), {
-          quotedAmountInr: data.totalAmountInr,
-          estimatedSubsidyInr: data.estimatedSubsidyInr ?? 0,
-          updatedAt: now,
-        });
+        try {
+          await updateDoc(doc(db, 'leads', resolvedLeadId), {
+            quotedAmountInr: data.totalAmountInr,
+            estimatedSubsidyInr: data.estimatedSubsidyInr ?? 0,
+            updatedAt: now,
+          });
+        } catch (leadSyncErr) {
+          console.warn('[quote-lead-sync] Could not update lead quoted amount:', leadSyncErr);
+        }
       }
       return savedId;
     } catch (err) {
