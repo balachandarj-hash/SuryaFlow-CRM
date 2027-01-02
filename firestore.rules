@@ -106,11 +106,7 @@ service cloud.firestore {
     }
 
     function isValidLead(data) {
-      return data.keys().hasAll([
-          'ownerId', 'contactName', 'contactPhone',
-          'stageId', 'priority', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
+      return data.keys().hasOnly([
           'ownerId', 'contactId', 'contactName', 'contactPhone',
           'whatsappNumber', 'email', 'address', 'locality', 'city',
           'district', 'state', 'pincode', 'stageId', 'priority',
@@ -132,49 +128,20 @@ service cloud.firestore {
         && data.priority in ['Hot', 'Warm', 'Cold']
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
         && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40
-        && (!('contactId' in data) || isStr(data.contactId, 128))
-        && (!('whatsappNumber' in data) || isStr(data.whatsappNumber, 20))
         && (!('email' in data) || isStr(data.email, 160))
         && (!('address' in data) || isStr(data.address, 300))
-        && (!('locality' in data) || isStr(data.locality, 100))
         && (!('city' in data) || isStr(data.city, 80))
-        && (!('district' in data) || isStr(data.district, 80))
         && (!('state' in data) || isStr(data.state, 80))
         && (!('pincode' in data) || isStr(data.pincode, 10))
-        && (!('leadSource' in data) || isStr(data.leadSource, 80))
-        && (!('assignedTo' in data) || isStr(data.assignedTo, 120))
-        && (!('followUpDate' in data) || isStr(data.followUpDate, 20))
-        && (!('expectedCloseDate' in data) || isStr(data.expectedCloseDate, 20))
         && (!('discomName' in data) || isStr(data.discomName, 120))
         && (!('consumerNumber' in data) || isStr(data.consumerNumber, 60))
-        && (!('sanctionedLoadKw' in data) || isNonNegNum(data.sanctionedLoadKw))
-        && (!('connectionPhase' in data) || isStr(data.connectionPhase, 40))
-        && (!('meterCategory' in data) || isStr(data.meterCategory, 60))
-        && (!('billingCycle' in data) || isStr(data.billingCycle, 40))
         && (!('avgMonthlyBillInr' in data) || isNonNegNum(data.avgMonthlyBillInr))
-        && (!('monthlyUnitsKwh' in data) || isNonNegNum(data.monthlyUnitsKwh))
-        && (!('systemType' in data) || isStr(data.systemType, 40))
         && (!('proposedCapacityKw' in data) || isNonNegNum(data.proposedCapacityKw))
-        && (!('panelType' in data) || isStr(data.panelType, 60))
-        && (!('panelBrand' in data) || isStr(data.panelBrand, 80))
-        && (!('inverterBrand' in data) || isStr(data.inverterBrand, 80))
-        && (!('structureType' in data) || isStr(data.structureType, 80))
-        && (!('roofType' in data) || isStr(data.roofType, 60))
-        && (!('shadowFreeAreaSqFt' in data) || isNonNegNum(data.shadowFreeAreaSqFt))
-        && (!('buildingFloors' in data) || isNonNegNum(data.buildingFloors))
-        && (!('roofAccess' in data) || isStr(data.roofAccess, 80))
-        && (!('shadingIssues' in data) || isStr(data.shadingIssues, 200))
-        && (!('siteSurveyDate' in data) || isStr(data.siteSurveyDate, 20))
         && (!('quotedAmountInr' in data) || isNonNegNum(data.quotedAmountInr))
         && (!('subsidyEligible' in data) || (data.subsidyEligible is bool))
         && (!('estimatedSubsidyInr' in data) || isNonNegNum(data.estimatedSubsidyInr))
-        && (!('paymentMode' in data) || isStr(data.paymentMode, 60))
         && (!('advancePaidInr' in data) || isNonNegNum(data.advancePaidInr))
         && (!('finalPaymentInr' in data) || isNonNegNum(data.finalPaymentInr))
-        && (!('pmSuryaGharRegNo' in data) || isStr(data.pmSuryaGharRegNo, 80))
-        && (!('netMeterAppNo' in data) || isStr(data.netMeterAppNo, 80))
-        && (!('installationDate' in data) || isStr(data.installationDate, 20))
-        && (!('subsidyDisbursedDate' in data) || isStr(data.subsidyDisbursedDate, 20))
         && (!('sitePhotos' in data) || (data.sitePhotos is list && data.sitePhotos.size() <= 5))
         && (!('siteDimensions' in data) || (data.siteDimensions is list && data.siteDimensions.size() <= 10))
         && (!('notes' in data) || isStr(data.notes, 3000));
@@ -216,13 +183,7 @@ service cloud.firestore {
     }
 
     function isValidQuotation(data) {
-      return data.keys().hasAll([
-          'ownerId', 'quoteNumber', 'customerName', 'customerPhone',
-          'quoteDate', 'validUntil', 'status', 'items',
-          'subtotalInr', 'gstTotalInr', 'totalAmountInr',
-          'netCustomerPayableInr', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
+      return data.keys().hasOnly([
           'ownerId', 'quoteNumber', 'leadId', 'customerName', 'customerPhone',
           'customerEmail', 'customerAddress', 'quoteDate', 'validUntil', 'status',
           'systemType', 'capacityKw',
@@ -255,26 +216,6 @@ service cloud.firestore {
         && (!('customerAddress' in data) || isStr(data.customerAddress, 300))
         && (!('systemType' in data) || data.systemType in ['On-Grid', 'Hybrid', 'Off-Grid'])
         && (!('capacityKw' in data) || isNonNegNum(data.capacityKw))
-        && (!('panelBrand' in data) || isStr(data.panelBrand, 80))
-        && (!('panelCapacityWp' in data) || isNonNegNum(data.panelCapacityWp))
-        && (!('numberOfPanels' in data) || isNonNegNum(data.numberOfPanels))
-        && (!('panelTechnology' in data) || isStr(data.panelTechnology, 60))
-        && (!('inverterBrand' in data) || isStr(data.inverterBrand, 80))
-        && (!('inverterCapacityKw' in data) || isNonNegNum(data.inverterCapacityKw))
-        && (!('inverterType' in data) || isStr(data.inverterType, 40))
-        && (!('inverterMppt' in data) || isStr(data.inverterMppt, 40))
-        && (!('inverterPhase' in data) || isStr(data.inverterPhase, 40))
-        && (!('structureType' in data) || isStr(data.structureType, 80))
-        && (!('acCableBrand' in data) || isStr(data.acCableBrand, 60))
-        && (!('acCableSizeSqmm' in data) || isStr(data.acCableSizeSqmm, 30))
-        && (!('dcCableBrand' in data) || isStr(data.dcCableBrand, 60))
-        && (!('dcCableSizeSqmm' in data) || isStr(data.dcCableSizeSqmm, 30))
-        && (!('earthingCableSpec' in data) || isStr(data.earthingCableSpec, 100))
-        && (!('lightningArresterSpec' in data) || isStr(data.lightningArresterSpec, 100))
-        && (!('earthingRodsCount' in data) || isNonNegNum(data.earthingRodsCount))
-        && (!('earthingEnclosure' in data) || isStr(data.earthingEnclosure, 60))
-        && (!('panelWarrantyYears' in data) || isNonNegNum(data.panelWarrantyYears))
-        && (!('inverterWarrantyYears' in data) || isNonNegNum(data.inverterWarrantyYears))
         && (!('warrantySummary' in data) || isStr(data.warrantySummary, 1000))
         && (!('subsidyEligible' in data) || (data.subsidyEligible is bool))
         && (!('estimatedSubsidyInr' in data) || isNonNegNum(data.estimatedSubsidyInr))
@@ -364,14 +305,7 @@ service cloud.firestore {
     }
 
     function isValidInvoice(data) {
-      return data.keys().hasAll([
-          'ownerId', 'invoiceNumber', 'quotationId', 'quoteNumber',
-          'customerName', 'customerPhone', 'invoiceDate', 'status',
-          'panelSerialNumbers', 'inverterSerialNumber', 'items',
-          'subtotalInr', 'gstTotalInr', 'totalAmountInr', 'totalPaidInr',
-          'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
+      return data.keys().hasOnly([
           'ownerId', 'invoiceNumber', 'quotationId', 'quoteNumber', 'leadId',
           'customerName', 'customerPhone', 'customerEmail', 'customerAddress', 'customerGstin',
           'invoiceDate', 'status', 'systemType', 'capacityKw',
@@ -407,26 +341,6 @@ service cloud.firestore {
         && (!('customerGstin' in data) || isStr(data.customerGstin, 30))
         && (!('systemType' in data) || data.systemType in ['On-Grid', 'Hybrid', 'Off-Grid'])
         && (!('capacityKw' in data) || isNonNegNum(data.capacityKw))
-        && (!('panelBrand' in data) || isStr(data.panelBrand, 80))
-        && (!('panelCapacityWp' in data) || isNonNegNum(data.panelCapacityWp))
-        && (!('numberOfPanels' in data) || isNonNegNum(data.numberOfPanels))
-        && (!('panelTechnology' in data) || isStr(data.panelTechnology, 60))
-        && (!('inverterBrand' in data) || isStr(data.inverterBrand, 80))
-        && (!('inverterCapacityKw' in data) || isNonNegNum(data.inverterCapacityKw))
-        && (!('inverterType' in data) || isStr(data.inverterType, 40))
-        && (!('inverterMppt' in data) || isStr(data.inverterMppt, 40))
-        && (!('inverterPhase' in data) || isStr(data.inverterPhase, 40))
-        && (!('structureType' in data) || isStr(data.structureType, 80))
-        && (!('acCableBrand' in data) || isStr(data.acCableBrand, 60))
-        && (!('acCableSizeSqmm' in data) || isStr(data.acCableSizeSqmm, 30))
-        && (!('dcCableBrand' in data) || isStr(data.dcCableBrand, 60))
-        && (!('dcCableSizeSqmm' in data) || isStr(data.dcCableSizeSqmm, 30))
-        && (!('earthingCableSpec' in data) || isStr(data.earthingCableSpec, 100))
-        && (!('lightningArresterSpec' in data) || isStr(data.lightningArresterSpec, 100))
-        && (!('earthingRodsCount' in data) || isNonNegNum(data.earthingRodsCount))
-        && (!('earthingEnclosure' in data) || isStr(data.earthingEnclosure, 60))
-        && (!('panelWarrantyYears' in data) || isNonNegNum(data.panelWarrantyYears))
-        && (!('inverterWarrantyYears' in data) || isNonNegNum(data.inverterWarrantyYears))
         && (!('warrantySummary' in data) || isStr(data.warrantySummary, 1000))
         && (!('notes' in data) || isStr(data.notes, 2000))
         && (!('sentAt' in data) || isStr(data.sentAt, 40))
