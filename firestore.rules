@@ -16,28 +16,46 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAccessValid(accessData, ownerId) {
+      return accessData.ownerId == ownerId && accessData.active == true;
+    }
+
     function isActiveMemberOf(ownerId) {
       return isAuthenticated()
         && request.auth.token.get('email', null) != null
         && request.auth.token.get('email_verified', false) == true
         && exists(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower()))
-        && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.ownerId == ownerId
-        && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.active == true;
+        && isAccessValid(
+          get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data,
+          ownerId
+        );
     }
 
     function canAccessWorkspace(ownerId) {
       return isAuthenticated() && (request.auth.uid == ownerId || isActiveMemberOf(ownerId));
     }
 
+    function checkMemberRolePerm(accessData, ownerId, moduleKey, action) {
+      return isAccessValid(accessData, ownerId)
+        && accessData.roleId is string
+        && exists(/databases/$(database)/documents/roles/$(accessData.roleId))
+        && get(/databases/$(database)/documents/roles/$(accessData.roleId)).data.ownerId == ownerId
+        && get(/databases/$(database)/documents/roles/$(accessData.roleId)).data.permissions.get(moduleKey, {'visible': false, 'read': false, 'create': false, 'edit': false, 'delete': false})[action] == true;
+    }
+
     function hasModulePerm(ownerId, moduleKey, action) {
       return isAuthenticated() && (
         request.auth.uid == ownerId
         || (
-          isActiveMemberOf(ownerId)
-          && get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleId is string
-          && exists(/databases/$(database)/documents/roles/$(get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleId))
-          && get(/databases/$(database)/documents/roles/$(get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleId)).data.ownerId == ownerId
-          && get(/databases/$(database)/documents/roles/$(get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data.roleId)).data.permissions.get(moduleKey, {'visible': false, 'read': false, 'create': false, 'edit': false, 'delete': false})[action] == true
+          request.auth.token.get('email', null) != null
+          && request.auth.token.get('email_verified', false) == true
+          && exists(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower()))
+          && checkMemberRolePerm(
+            get(/databases/$(database)/documents/workspace_access/$(request.auth.token.email.lower())).data,
+            ownerId,
+            moduleKey,
+            action
+          )
         )
       );
     }

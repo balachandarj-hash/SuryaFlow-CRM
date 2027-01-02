@@ -1424,7 +1424,46 @@ export default function App() {
 
     const cleanPayload: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(data)) {
-      if (v !== undefined) cleanPayload[k] = v;
+      if (v !== undefined && v !== null) cleanPayload[k] = v;
+    }
+    const quoteStrLimits: Record<string, number> = {
+      quoteNumber: 40,
+      leadId: 128,
+      customerName: 120,
+      customerPhone: 20,
+      customerEmail: 160,
+      customerAddress: 300,
+      quoteDate: 20,
+      validUntil: 20,
+      panelBrand: 80,
+      panelTechnology: 60,
+      inverterBrand: 80,
+      inverterType: 40,
+      inverterMppt: 40,
+      inverterPhase: 40,
+      structureType: 80,
+      acCableBrand: 60,
+      acCableSizeSqmm: 30,
+      dcCableBrand: 60,
+      dcCableSizeSqmm: 30,
+      earthingCableSpec: 100,
+      lightningArresterSpec: 100,
+      earthingEnclosure: 60,
+      warrantySummary: 1000,
+      paymentTerms: 1000,
+      notes: 2000,
+      sentAt: 40,
+      sentVia: 40,
+    };
+    for (const [k, max] of Object.entries(quoteStrLimits)) {
+      if (typeof cleanPayload[k] === 'string') {
+        const trimmed = (cleanPayload[k] as string).trim().slice(0, max);
+        if (!trimmed && k !== 'quoteNumber' && k !== 'customerName' && k !== 'customerPhone' && k !== 'quoteDate' && k !== 'validUntil') {
+          delete cleanPayload[k];
+        } else {
+          cleanPayload[k] = trimmed;
+        }
+      }
     }
 
     try {
